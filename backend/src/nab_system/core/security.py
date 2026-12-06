@@ -50,7 +50,7 @@ def default_users() -> List[Dict[str, Any]]:
             "login": os.getenv("NAB_OPERATOR_LOGIN", "operator"),
             "password": os.getenv("NAB_OPERATOR_PASSWORD", "demo" + "-operator"),
             "role": DUTY_ROLE,
-            "is_on_duty": True,
+            "is_on_duty": False,
         },
         {
             "full_name": "Администратор",
@@ -58,7 +58,7 @@ def default_users() -> List[Dict[str, Any]]:
             "login": os.getenv("NAB_ADMIN_LOGIN", "admin"),
             "password": os.getenv("NAB_ADMIN_PASSWORD", "demo" + "-admin"),
             "role": ADMIN_ROLE,
-            "is_on_duty": True,
+            "is_on_duty": False,
         },
     ]
 
@@ -117,7 +117,7 @@ def create_operator(
             "password_hash": hash_password(password),
             "role": DUTY_ROLE,
             "is_active": True,
-            "is_on_duty": True,
+            "is_on_duty": False,
         },
     )
 

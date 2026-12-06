@@ -21,6 +21,23 @@ function applyDashboard(data) {
   if (alerts && data.alerts) alerts.innerHTML = data.alerts;
   if (alertCount && data.alert_count) alertCount.textContent = data.alert_count;
   if (pagination && data.pagination !== undefined) pagination.innerHTML = data.pagination;
+  if (data.date_range || data.series_date_ranges) {
+    var block = document.getElementById('report-block');
+    var select = document.getElementById('report-series');
+    var ranges = data.series_date_ranges || {};
+    if (block && data.date_range) {
+      block.setAttribute('data-date-min', data.date_range.date_min || '');
+      block.setAttribute('data-date-max', data.date_range.date_max || '');
+    }
+    if (select) {
+      Array.prototype.forEach.call(select.options, function (option) {
+        var range = option.value === 'all' ? data.date_range : ranges[option.value];
+        option.setAttribute('data-date-min', range && range.date_min ? range.date_min : '');
+        option.setAttribute('data-date-max', range && range.date_max ? range.date_max : '');
+      });
+    }
+    syncReportDateLimits();
+  }
 }
 async function refreshDashboard(showErrors) {
   try {
@@ -190,12 +207,40 @@ function isoDate(value) {
   var day = String(value.getDate()).padStart(2, '0');
   return value.getFullYear() + '-' + month + '-' + day;
 }
+function selectedReportRange() {
+  var block = document.getElementById('report-block');
+  var select = document.getElementById('report-series');
+  var option = select && select.options[select.selectedIndex];
+  var min = option && option.getAttribute('data-date-min');
+  var max = option && option.getAttribute('data-date-max');
+  return {
+    min: min || (block && block.getAttribute('data-date-min')) || '',
+    max: max || (block && block.getAttribute('data-date-max')) || ''
+  };
+}
+function syncReportDateLimits() {
+  var range = selectedReportRange();
+  ['report-from', 'report-to'].forEach(function (id) {
+    var field = document.getElementById(id);
+    if (!field) return;
+    if (range.min) field.min = range.min; else field.removeAttribute('min');
+    if (range.max) field.max = range.max; else field.removeAttribute('max');
+  });
+}
+function resetReportPeriod() {
+  ['report-from', 'report-to'].forEach(function (id) {
+    var field = document.getElementById(id);
+    if (field) field.value = '';
+  });
+  syncReportDateLimits();
+  syncReportLinks();
+}
 function setReportPreset(days) {
   var block = document.getElementById('report-block');
   var from = document.getElementById('report-from');
   var to = document.getElementById('report-to');
   if (!block || !from || !to) return;
-  var max = block.getAttribute('data-date-max');
+  var max = selectedReportRange().max;
   if (!max) return;
   var end = new Date(max + 'T00:00:00');
   if (isNaN(end.getTime())) return;
@@ -222,10 +267,13 @@ document.addEventListener('DOMContentLoaded', function () {
       navigateAlerts(alertsUrlFromForm(filters), true);
     });
   }
-  ['report-from', 'report-to', 'report-series'].forEach(function (id) {
+  ['report-from', 'report-to'].forEach(function (id) {
     var field = document.getElementById(id);
     if (field) field.addEventListener('change', syncReportLinks);
   });
+  var reportSeries = document.getElementById('report-series');
+  if (reportSeries) reportSeries.addEventListener('change', resetReportPeriod);
+  syncReportDateLimits();
   document.querySelectorAll('[data-report-days]').forEach(function (button) {
     button.addEventListener('click', function () {
       setReportPreset(parseInt(button.getAttribute('data-report-days'), 10));
@@ -303,6 +351,44 @@ async function createOperator(event) {
   } catch (err) {
     result.textContent = 'Ошибка: ' + err;
   }
+}
+async function userRequest(url, options, okText) {
+  try {
+    var response = await fetch(url, options);
+    if (!response.ok) {
+      var raw = await response.text();
+      var data = null;
+      try { data = JSON.parse(raw); } catch (parseErr) { data = null; }
+      var detail = data && data.detail ? data.detail : raw;
+      alert('Ошибка ' + response.status + ': ' + detail);
+      return;
+    }
+    showToast(okText, 'success');
+    setTimeout(function () { window.location.reload(); }, 500);
+  } catch (err) {
+    alert('Ошибка: ' + err);
+  }
+}
+async function userSetActive(id, active) {
+  var action = active ? 'Активировать' : 'Деактивировать';
+  if (!confirm(action + ' пользователя #' + id + '?')) return;
+  await userRequest(
+    '/users/' + id + '/active',
+    {
+      method: 'PATCH',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({is_active: active})
+    },
+    active ? 'Пользователь активирован' : 'Пользователь деактивирован'
+  );
+}
+async function userDelete(id) {
+  if (!confirm('Удалить пользователя #' + id + '? Действие необратимо.')) return;
+  await userRequest(
+    '/users/' + id,
+    {method: 'DELETE'},
+    'Пользователь удалён'
+  );
 }
 async function sendPoint(event) {
   event.preventDefault();

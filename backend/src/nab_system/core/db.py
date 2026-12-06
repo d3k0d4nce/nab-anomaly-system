@@ -88,6 +88,32 @@ def apply_schema(cfg: Dict[str, Any]) -> None:
                 "ALTER TABLE duty_engineers ADD CONSTRAINT duty_engineers_role_check "
                 "CHECK (role IN ('operator', 'admin'))"
             )
+            cur.execute(
+                "ALTER TABLE duty_engineers "
+                "ALTER COLUMN is_on_duty SET DEFAULT FALSE"
+            )
+            cur.execute("UPDATE duty_engineers SET is_on_duty = FALSE")
+            cur.execute(
+                "ALTER TABLE alerts "
+                "DROP CONSTRAINT IF EXISTS alerts_engineer_id_fkey"
+            )
+            cur.execute(
+                "ALTER TABLE alerts ADD CONSTRAINT alerts_engineer_id_fkey "
+                "FOREIGN KEY (engineer_id) REFERENCES duty_engineers(engineer_id) "
+                "ON DELETE SET NULL"
+            )
+            cur.execute(
+                "ALTER TABLE check_results ALTER COLUMN engineer_id DROP NOT NULL"
+            )
+            cur.execute(
+                "ALTER TABLE check_results "
+                "DROP CONSTRAINT IF EXISTS check_results_engineer_id_fkey"
+            )
+            cur.execute(
+                "ALTER TABLE check_results ADD CONSTRAINT check_results_engineer_id_fkey "
+                "FOREIGN KEY (engineer_id) REFERENCES duty_engineers(engineer_id) "
+                "ON DELETE SET NULL"
+            )
 
 
 def reset_schema(cfg: Dict[str, Any]) -> None:

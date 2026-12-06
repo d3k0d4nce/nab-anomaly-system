@@ -16,6 +16,10 @@ class CreateOperatorRequest(BaseModel):
     contact: str = ""
 
 
+class UserActiveRequest(BaseModel):
+    is_active: bool
+
+
 class AlertCheckRequest(BaseModel):
     is_real_fault: bool
     comment: str = ""

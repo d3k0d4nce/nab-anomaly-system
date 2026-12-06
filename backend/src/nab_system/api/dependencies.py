@@ -30,6 +30,9 @@ def current_user(request: Request) -> Optional[Dict[str, Any]]:
     service = request.app.state.service
     with connect(service.cfg) as conn:
         user = repo.fetch_user_by_id(conn, int(uid))
+        if user and user.get("is_active") and not user.get("is_on_duty"):
+            repo.set_user_on_duty(conn, int(uid), True)
+            user["is_on_duty"] = True
     if not user or not user.get("is_active"):
         request.session.clear()
         return None

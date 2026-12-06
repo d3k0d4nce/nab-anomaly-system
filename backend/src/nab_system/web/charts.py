@@ -16,6 +16,7 @@ from ..core.config import load_config, risk_thresholds
 from ..core.db import connect
 from ..infrastructure.repository import (
     fetch_decision_window,
+    fetch_latest_observation_ts,
     fetch_test_windows,
     normalize_ts,
 )
@@ -72,12 +73,16 @@ def render_chart(series_name: str) -> bytes:
             e_inc = float(prow[1]) if prow else thresholds["incident"]
 
             view = df.iloc[max(0, start - int(86400 * 2 / max(step, 1))):]
+            live_end = view.index.max()
+            latest_ts = fetch_latest_observation_ts(conn, series_id) if series_id else None
+            if latest_ts is not None and latest_ts > live_end:
+                live_end = latest_ts
             live = (
                 fetch_decision_window(
                     conn,
                     series_id,
                     view.index.min().to_pydatetime(),
-                    view.index.max().to_pydatetime(),
+                    live_end.to_pydatetime(),
                 )
                 if series_id and len(view)
                 else []

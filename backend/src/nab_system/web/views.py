@@ -76,17 +76,18 @@ def _action_cell(a: Dict[str, Any], can_operate: bool) -> str:
         buttons.append(
             f'<button class="ghost" type="button" onclick="alertAck({alert_id})">В работу</button>'
         )
-    if not checked and status != "CLOSED":
-        buttons.append(
-            f'<button class="ghost" type="button" onclick="alertCheck({alert_id}, true)">Реальный сбой</button>'
-        )
-        buttons.append(
-            f'<button class="ghost" type="button" onclick="alertCheck({alert_id}, false)">Ложная тревога</button>'
-        )
-    if checked and a.get("is_real_fault") and status != "CLOSED":
-        buttons.append(
-            f'<button class="ghost" type="button" onclick="alertClose({alert_id})">Закрыть</button>'
-        )
+    elif status == "ACKNOWLEDGED":
+        if not checked:
+            buttons.append(
+                f'<button class="ghost" type="button" onclick="alertCheck({alert_id}, true)">Реальный сбой</button>'
+            )
+            buttons.append(
+                f'<button class="ghost" type="button" onclick="alertCheck({alert_id}, false)">Ложная тревога</button>'
+            )
+        elif a.get("is_real_fault"):
+            buttons.append(
+                f'<button class="ghost" type="button" onclick="alertClose({alert_id})">Закрыть</button>'
+            )
     return '<div class="actions">' + "".join(buttons) + "</div>" if buttons else '<span class="muted">—</span>'
 
 
@@ -234,11 +235,36 @@ def alert_rows_html(alerts: Sequence[Dict[str, Any]], can_operate: bool) -> str:
     return _alert_rows(alerts, can_operate)
 
 
+def _report_series_options(
+    series_names: Sequence[str],
+    selected: str,
+    date_ranges: Dict[str, Dict[str, str]],
+    date_min: Optional[str],
+    date_max: Optional[str],
+) -> str:
+    options = [
+        f'<option value="all"'
+        f'{" selected" if selected == "all" else ""}'
+        f' data-date-min="{_esc(date_min or "")}"'
+        f' data-date-max="{_esc(date_max or "")}">Все ряды</option>'
+    ]
+    for name in series_names:
+        item = date_ranges.get(name, {})
+        options.append(
+            f'<option value="{_esc(name)}"'
+            f'{" selected" if name == selected else ""}'
+            f' data-date-min="{_esc(item.get("date_min", ""))}"'
+            f' data-date-max="{_esc(item.get("date_max", ""))}">{_esc(name)}</option>'
+        )
+    return "".join(options)
+
+
 def _reports_block(
     filters: Dict[str, str],
     series_names: Sequence[str],
     date_min: Optional[str] = None,
     date_max: Optional[str] = None,
+    series_date_ranges: Optional[Dict[str, Dict[str, str]]] = None,
 ) -> str:
     selected_series = filters.get("series") or "all"
     if selected_series != "all" and selected_series not in series_names:
@@ -252,10 +278,12 @@ def _reports_block(
         alert_params.append(("series", selected_series))
     params = urlencode(alert_params)
     suffix = "?" + params if params else ""
-    series_selected = " selected" if selected_series == "all" else ""
-    series_options = (
-        f'<option value="all"{series_selected}>Все ряды</option>'
-        + _series_options(series_names, selected_series)
+    series_options = _report_series_options(
+        series_names,
+        selected_series,
+        series_date_ranges or {},
+        date_min,
+        date_max,
     )
     links = [
         ("/reports/alerts.pdf", "PDF", "Печатная версия", "pdf"),
@@ -300,7 +328,31 @@ def _reports_block(
     )
 
 
-def _users_block(users: Sequence[Dict[str, Any]]) -> str:
+def _user_actions(item: Dict[str, Any], current_user_id: Optional[int]) -> str:
+    engineer_id = item.get("engineer_id")
+    if current_user_id is not None and int(engineer_id or 0) == int(current_user_id):
+        return '<span class="muted">это вы</span>'
+    buttons = []
+    if item.get("is_active"):
+        buttons.append(
+            f'<button class="ghost" type="button" onclick="userSetActive({int(engineer_id)}, false)">'
+            "Деактивировать</button>"
+        )
+    else:
+        buttons.append(
+            f'<button class="ghost" type="button" onclick="userSetActive({int(engineer_id)}, true)">'
+            "Активировать</button>"
+        )
+    buttons.append(
+        f'<button class="ghost" type="button" onclick="userDelete({int(engineer_id)})">'
+        "Удалить</button>"
+    )
+    return '<div class="actions">' + "".join(buttons) + "</div>"
+
+
+def _users_block(
+    users: Sequence[Dict[str, Any]], current_user_id: Optional[int] = None
+) -> str:
     role_labels = {"operator": "дежурный", "admin": "администратор"}
     rows = []
     for item in users:
@@ -314,15 +366,17 @@ def _users_block(users: Sequence[Dict[str, Any]]) -> str:
             f"<td>{'да' if item.get('is_active') else 'нет'}</td>"
             f"<td>{'да' if item.get('is_on_duty') else 'нет'}</td>"
             f"<td>{_fmt_ts(item.get('created_at'))}</td>"
+            f"<td>{_user_actions(item, current_user_id)}</td>"
             "</tr>"
         )
     body = "".join(rows) or (
-        '<tr><td colspan="8" class="muted">Пользователей пока нет</td></tr>'
+        '<tr><td colspan="9" class="muted">Пользователей пока нет</td></tr>'
     )
     return (
         '<div class="section card"><h2>Пользователи</h2>'
         '<p class="muted" style="font-size:12px;margin-top:0;">'
-        "Новый пользователь создаётся с ролью «дежурный оператор».</p>"
+        "Новый пользователь создаётся с ролью «дежурный оператор». "
+        "«На смене» включается при входе и выключается при выходе.</p>"
         '<form class="users-form" onsubmit="createOperator(event)">'
         '<div><label for="user-full-name">ФИО</label>'
         '<input id="user-full-name" maxlength="120" autocomplete="off" required></div>'
@@ -337,7 +391,8 @@ def _users_block(users: Sequence[Dict[str, Any]]) -> str:
         "</form>"
         '<pre id="user-result" class="muted">Результат появится здесь.</pre>'
         "<table><thead><tr><th>ID</th><th>ФИО</th><th>Логин</th><th>Контакт</th>"
-        "<th>Роль</th><th>Активен</th><th>На смене</th><th>Создан</th></tr></thead>"
+        "<th>Роль</th><th>Активен</th><th>На смене</th><th>Создан</th>"
+        "<th>Действия</th></tr></thead>"
         f"<tbody>{body}</tbody></table></div>"
     )
 
@@ -358,6 +413,7 @@ def dashboard_html(
     can_manage_users: Optional[bool] = None,
     date_min: Optional[str] = None,
     date_max: Optional[str] = None,
+    series_date_ranges: Optional[Dict[str, Dict[str, str]]] = None,
 ) -> str:
     filters = filters or {"status": "all", "alert_type": "all", "series": "all"}
     total_alerts = len(alerts) if total_alerts is None else total_alerts
@@ -377,7 +433,11 @@ def dashboard_html(
             "</form>"
             '<pre id="observe-result" class="muted">Результат появится здесь.</pre></div>'
         )
-    users_block = _users_block(users or []) if can_manage_users else ""
+    users_block = (
+        _users_block(users or [], user.get("engineer_id"))
+        if can_manage_users
+        else ""
+    )
     return render_template(
         "dashboard.html",
         user_name=_esc(user.get("full_name") or user.get("login")),
@@ -390,7 +450,13 @@ def dashboard_html(
         series_options=_series_options(series_names, selected),
         chart_src="/chart/" + html.escape(selected, quote=True) + ".png",
         observe_block=observe_block,
-        reports_block=_reports_block(filters, series_names, date_min, date_max),
+        reports_block=_reports_block(
+            filters,
+            series_names,
+            date_min,
+            date_max,
+            series_date_ranges,
+        ),
         users_block=users_block,
         alert_count=alert_range_text(page, total_alerts, page_size),
         alert_filters=alert_filters_html(filters, series_names),

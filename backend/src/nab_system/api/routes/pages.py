@@ -32,6 +32,8 @@ def login_submit(
     service = request.app.state.service
     with connect(service.cfg) as conn:
         user = auth.authenticate(conn, username.strip(), password)
+        if user is not None:
+            repo.set_user_on_duty(conn, int(user["engineer_id"]), True)
     if user is None:
         return HTMLResponse(
             views.login_html("Неверный логин или пароль", safe_next(next)),
@@ -44,6 +46,11 @@ def login_submit(
 
 @router.get("/logout")
 def logout(request: Request):
+    uid = request.session.get("uid")
+    if uid:
+        service = request.app.state.service
+        with connect(service.cfg) as conn:
+            repo.set_user_on_duty(conn, int(uid), False)
     request.session.clear()
     return RedirectResponse("/login", status_code=303)
 
@@ -70,6 +77,7 @@ def index(
         view = alert_view(conn, names, page, status, alert_type, series)
         counts = repo.fetch_dashboard_counts(conn)
         date_range = repo.fetch_alert_date_range(conn)
+        series_date_ranges = repo.fetch_alert_date_ranges(conn)
         users = repo.fetch_users(conn) if is_admin else []
     html = views.dashboard_html(
         user,
@@ -87,6 +95,7 @@ def index(
         can_manage_users=is_admin,
         date_min=date_range["date_min"],
         date_max=date_range["date_max"],
+        series_date_ranges=series_date_ranges,
     )
     return HTMLResponse(html, headers={"Cache-Control": "no-store, max-age=0"})
 
@@ -105,6 +114,8 @@ def dashboard_partials(
         names = repo.fetch_series_names(conn)
         view = alert_view(conn, names, page, status, alert_type, series)
         counts = repo.fetch_dashboard_counts(conn)
+        date_range = repo.fetch_alert_date_range(conn)
+        series_date_ranges = repo.fetch_alert_date_ranges(conn)
     can_operate = auth.role_allows(user["role"], "operator")
     return JSONResponse(
         {
@@ -119,6 +130,8 @@ def dashboard_partials(
                 view["filters"],
                 view["page_size"],
             ),
+            "date_range": date_range,
+            "series_date_ranges": series_date_ranges,
         }
     )
 

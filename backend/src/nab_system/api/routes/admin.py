@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from ...core.db import connect
 from ...infrastructure import repository as repo
 from ..dependencies import require_role
-from ..schemas import CreateOperatorRequest, ObserveRequest
+from ..schemas import CreateOperatorRequest, ObserveRequest, UserActiveRequest
 
 router = APIRouter()
 
@@ -37,6 +37,43 @@ def create_operator(
     except ValueError as exc:
         status = 409 if "уже существует" in str(exc) else 400
         raise HTTPException(status_code=status, detail=str(exc)) from exc
+
+
+@router.patch("/users/{engineer_id}/active")
+def set_user_active(
+    request: Request,
+    engineer_id: int,
+    req: UserActiveRequest,
+    user: Dict[str, Any] = Depends(require_role("admin")),
+) -> Dict[str, Any]:
+    if engineer_id == int(user["engineer_id"]):
+        raise HTTPException(
+            status_code=409, detail="Нельзя изменить активность своей учётной записи"
+        )
+    service = request.app.state.service
+    with connect(service.cfg) as conn:
+        target = repo.fetch_user_by_id(conn, engineer_id)
+        if target is None:
+            raise HTTPException(status_code=404, detail="Пользователь не найден")
+        updated = repo.set_user_active(conn, engineer_id, req.is_active)
+    return updated or {}
+
+
+@router.delete("/users/{engineer_id}")
+def delete_user(
+    request: Request,
+    engineer_id: int,
+    user: Dict[str, Any] = Depends(require_role("admin")),
+) -> Dict[str, Any]:
+    if engineer_id == int(user["engineer_id"]):
+        raise HTTPException(
+            status_code=409, detail="Нельзя удалить свою учётную запись"
+        )
+    service = request.app.state.service
+    with connect(service.cfg) as conn:
+        if not repo.delete_user(conn, engineer_id):
+            raise HTTPException(status_code=404, detail="Пользователь не найден")
+    return {"deleted": True, "engineer_id": engineer_id}
 
 
 @router.post("/observe")

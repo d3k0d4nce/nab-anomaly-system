@@ -51,8 +51,6 @@ def seed_users(conn, users: Sequence[Dict[str, Any]]) -> Dict[str, int]:
                   SET full_name = EXCLUDED.full_name,
                       contact = EXCLUDED.contact,
                       role = EXCLUDED.role,
-                      is_active = EXCLUDED.is_active,
-                      is_on_duty = EXCLUDED.is_on_duty,
                       password_hash = EXCLUDED.password_hash
                 RETURNING engineer_id
                 """,
@@ -63,7 +61,7 @@ def seed_users(conn, users: Sequence[Dict[str, Any]]) -> Dict[str, int]:
                     user["password_hash"],
                     user.get("role", "operator"),
                     bool(user.get("is_active", True)),
-                    bool(user.get("is_on_duty", True)),
+                    bool(user.get("is_on_duty", False)),
                 ),
             )
             ids[user["login"]] = int(cur.fetchone()[0])
@@ -142,7 +140,7 @@ def create_user(conn, user: Dict[str, Any]) -> Dict[str, Any]:
                 user["password_hash"],
                 user.get("role", "operator"),
                 bool(user.get("is_active", True)),
-                bool(user.get("is_on_duty", True)),
+                bool(user.get("is_on_duty", False)),
             ),
         )
         row = cur.fetchone()
@@ -733,6 +731,27 @@ def fetch_alert_date_range(conn) -> Dict[str, Optional[str]]:
     }
 
 
+def fetch_alert_date_ranges(conn) -> Dict[str, Dict[str, str]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT ts.name, min(o.ts)::date AS date_min, max(o.ts)::date AS date_max
+            FROM alerts a
+            JOIN decisions d ON d.decision_id = a.decision_id
+            JOIN observations o ON o.observation_id = d.observation_id
+            JOIN time_series ts ON ts.series_id = o.series_id
+            GROUP BY ts.name
+            """
+        )
+        return {
+            name: {
+                "date_min": date_min.isoformat(),
+                "date_max": date_max.isoformat(),
+            }
+            for name, date_min, date_max in cur.fetchall()
+        }
+
+
 def fetch_dashboard_counts(conn) -> Dict[str, Any]:
     with conn.cursor() as cur:
         cur.execute("SELECT count(*) FROM time_series")
@@ -754,6 +773,45 @@ def fetch_users(conn) -> List[Dict[str, Any]]:
         )
         cols = [c.name for c in cur.description]
         return [dict(zip(cols, row)) for row in cur.fetchall()]
+
+
+def set_user_on_duty(conn, engineer_id: int, is_on_duty: bool) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE duty_engineers SET is_on_duty = %s "
+            "WHERE engineer_id = %s RETURNING engineer_id",
+            (bool(is_on_duty), int(engineer_id)),
+        )
+        return cur.fetchone() is not None
+
+
+def set_user_active(conn, engineer_id: int, is_active: bool) -> Optional[Dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE duty_engineers
+            SET is_active = %s,
+                is_on_duty = CASE WHEN %s THEN is_on_duty ELSE FALSE END
+            WHERE engineer_id = %s
+            RETURNING engineer_id, full_name, contact, login, role,
+                      is_active, is_on_duty, created_at
+            """,
+            (bool(is_active), bool(is_active), int(engineer_id)),
+        )
+        row = cur.fetchone()
+        if row is None:
+            return None
+        cols = [c.name for c in cur.description]
+    return dict(zip(cols, row))
+
+
+def delete_user(conn, engineer_id: int) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM duty_engineers WHERE engineer_id = %s RETURNING engineer_id",
+            (int(engineer_id),),
+        )
+        return cur.fetchone() is not None
 
 
 def normalize_ts(ts: Any) -> pd.Timestamp:
@@ -837,7 +895,7 @@ def fetch_recent_observations(
         cur.execute(
             """
             SELECT ts, value FROM observations
-            WHERE series_id = %s AND ts < %s
+            WHERE series_id = %s AND ts < %s AND value IS NOT NULL
             ORDER BY ts DESC
             LIMIT %s
             """,
@@ -845,6 +903,18 @@ def fetch_recent_observations(
         )
         rows = cur.fetchall()
     return [(normalize_ts(ts), float(value)) for ts, value in reversed(rows)]
+
+
+def fetch_latest_observation_ts(conn, series_id: int) -> Optional[pd.Timestamp]:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT max(ts) FROM observations WHERE series_id = %s",
+            (int(series_id),),
+        )
+        row = cur.fetchone()
+    if not row or row[0] is None:
+        return None
+    return normalize_ts(row[0])
 
 
 def fetch_observations_between(

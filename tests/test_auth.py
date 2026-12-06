@@ -48,8 +48,9 @@ def test_access_denied_without_session_and_for_insufficient_role():
 
 
 def test_default_users_include_operator_and_admin():
-    roles = {user["role"] for user in default_users()}
-    assert roles == {DUTY_ROLE, ADMIN_ROLE}
+    users = default_users()
+    assert {user["role"] for user in users} == {DUTY_ROLE, ADMIN_ROLE}
+    assert all(user["is_on_duty"] is False for user in users)
 
 
 def test_authenticate_normalizes_login_and_strips_password_hash(monkeypatch):
@@ -98,6 +99,7 @@ def test_create_operator_normalizes_fields_and_hashes_password(monkeypatch):
     assert created["contact"] == "mail@example.com"
     assert created["role"] == DUTY_ROLE
     assert created["is_active"] is True
+    assert created["is_on_duty"] is False
     assert verify_password("password123", created["password_hash"])
 
 
