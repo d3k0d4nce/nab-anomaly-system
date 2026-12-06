@@ -7,7 +7,7 @@ from typing import Any, Dict, Iterator
 import psycopg2
 from psycopg2 import sql
 
-ROOT = Path(__file__).resolve().parents[4]
+ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "infrastructure" / "schema.sql"
 
 

@@ -1,4 +1,4 @@
-from nab_system.core.config import all_series_entries, load_config, risk_thresholds
+from backend.core.config import all_series_entries, load_config, risk_thresholds
 
 
 def test_load_config_paths_are_absolute():

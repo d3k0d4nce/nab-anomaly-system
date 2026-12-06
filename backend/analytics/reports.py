@@ -215,7 +215,7 @@ def generate_reports(cfg_path: str | None = None) -> Path:
             "and do not produce anomaly evidence.\n"
         )
     else:
-        md.append("Audit file not found; run `python -m nab_system.cli audit`.\n")
+        md.append("Audit file not found; run `python -m backend.cli audit`.\n")
 
     md.append("## 2. Split and detector\n")
     md.append(
@@ -343,12 +343,12 @@ def generate_reports(cfg_path: str | None = None) -> Path:
     md.append(
         "```bash\n"
         "source .venv/bin/activate\n"
-        "python -m nab_system.cli init-db\n"
-        "python -m nab_system.cli audit\n"
-        "python -m nab_system.cli pipeline\n"
-        "python -m nab_system.cli demo\n"
-        "python -m nab_system.cli report\n"
-        "python -m nab_system.cli serve --port 8000\n"
+        "python -m backend.cli init-db\n"
+        "python -m backend.cli audit\n"
+        "python -m backend.cli pipeline\n"
+        "python -m backend.cli demo\n"
+        "python -m backend.cli report\n"
+        "python -m backend.cli serve --port 8000\n"
         "pytest -q\n"
         "docker compose up --build  # dashboard at http://127.0.0.1:8081\n"
         "```\n"

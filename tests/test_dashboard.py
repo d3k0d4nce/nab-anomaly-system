@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from nab_system.web.views import (
+from backend.web.views import (
     _alert_rows,
     _kpis,
     alert_filters_html,

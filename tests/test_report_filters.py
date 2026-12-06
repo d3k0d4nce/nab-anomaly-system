@@ -3,8 +3,8 @@ from datetime import date
 import pytest
 from fastapi import HTTPException
 
-from nab_system.infrastructure.repository import _alert_filter_sql
-from nab_system.services.reports import period_label, report_period, require_report_data
+from backend.infrastructure.repository import _alert_filter_sql
+from backend.services.reports import period_label, report_period, require_report_data
 
 
 def test_alert_filter_includes_inclusive_date_period():

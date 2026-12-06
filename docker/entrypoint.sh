@@ -80,12 +80,12 @@ esac
 
 if [ "${run_pipeline}" = "1" ]; then
     echo "running NAB audit/training/evaluation/persistence pipeline"
-    python -m nab_system.cli pipeline
+    python -m backend.cli pipeline
 else
     echo "skipping pipeline (database and detectors already present)"
 fi
 
-exec uvicorn nab_system.api.app:create_app \
+exec uvicorn backend.api.app:create_app \
     --factory \
     --host 0.0.0.0 \
     --port 8000 \

@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend" / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from nab_system.core.config import load_config
-from nab_system.core.db import connect
-from nab_system.infrastructure.repository import normalize_ts
+from backend.core.config import load_config
+from backend.core.db import connect
+from backend.infrastructure.repository import normalize_ts
 
 
 @dataclass(frozen=True)

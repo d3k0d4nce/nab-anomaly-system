@@ -1,8 +1,8 @@
 import pytest
 from fastapi import HTTPException
 
-from nab_system.core import security as auth
-from nab_system.core.security import (
+from backend.core import security as auth
+from backend.core.security import (
     ADMIN_ROLE,
     DUTY_ROLE,
     default_users,
@@ -10,7 +10,7 @@ from nab_system.core.security import (
     role_allows,
     verify_password,
 )
-from nab_system.api.dependencies import authorize_user
+from backend.api.dependencies import authorize_user
 
 
 def test_password_hash_roundtrip():

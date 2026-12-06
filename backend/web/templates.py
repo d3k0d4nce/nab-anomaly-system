@@ -6,7 +6,7 @@ from pathlib import Path
 from string import Template
 from typing import Any
 
-PROJECT_ROOT = Path(__file__).resolve().parents[4]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_DIR = Path(os.getenv("NAB_FRONTEND_DIR", PROJECT_ROOT / "frontend"))
 
 

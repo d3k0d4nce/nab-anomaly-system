@@ -113,12 +113,12 @@ The alert workflow implements the supplied processing scheme: data-quality and `
 
 ```bash
 source .venv/bin/activate
-python -m nab_system.cli init-db
-python -m nab_system.cli audit
-python -m nab_system.cli pipeline
-python -m nab_system.cli demo
-python -m nab_system.cli report
-python -m nab_system.cli serve --port 8000
+python -m backend.cli init-db
+python -m backend.cli audit
+python -m backend.cli pipeline
+python -m backend.cli demo
+python -m backend.cli report
+python -m backend.cli serve --port 8000
 pytest -q
 docker compose up --build  # dashboard at http://127.0.0.1:8081
 ```

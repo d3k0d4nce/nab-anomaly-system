@@ -74,13 +74,13 @@ pip install -e .
 
 # PostgreSQL должен быть запущен; база создаётся автоматически.
 # Задайте PGUSER/PGPASSWORD, если значения по умолчанию не подходят.
-python -m nab_system.cli pipeline   # при первом запуске клонирует NAB, обучает, оценивает
-python -m nab_system.cli demo
-python -m nab_system.cli report
+python -m backend.cli pipeline   # при первом запуске клонирует NAB, обучает, оценивает
+python -m backend.cli demo
+python -m backend.cli report
 pytest -q
 
 # Dashboard + API (открывается на http://127.0.0.1:8000)
-python -m nab_system.cli serve --host 127.0.0.1 --port 8000
+python -m backend.cli serve --host 127.0.0.1 --port 8000
 ```
 
 Те же команды доступны через скрипты:
@@ -117,33 +117,32 @@ Docker Compose читает `.env`; локальный запуск Python чи�
 
 ```
 backend/                     backend-приложение
-  src/nab_system/
-    api/                     HTTP-слой FastAPI
-      app.py                 создание приложения, middleware, static
-      dependencies.py        сессия, текущий пользователь, роли
-      schemas.py             Pydantic-модели запросов
-      routes/                маршруты: pages, alerts, admin, reports, system
-    analytics/               ML и офлайн-аналитика
-      data_loader.py         загрузка NAB, регулярная сетка, разметка
-      audit.py               аудит данных и сезонности
-      features.py            пакетные и онлайн-признаки
-      detector.py            детектор и калибровка evidence
-      actions.py             автомат эпизодов и дедупликация
-      baseline.py            baseline этапа 2
-      evaluator.py           event-level и point-level метрики
-      pipeline.py            train/evaluate/persist
-      reports.py             графики и итоговый отчёт
-    core/                    конфиг, БД, аутентификация
-    infrastructure/          PostgreSQL, CSV/PDF, JasperReports, schema.sql
-    services/                сценарии приложения
-      replay.py              replay-демо и обработка ручных точек
-      alerts.py              выборка алертов для dashboard
-      reports.py             подготовка CSV/PDF-отчётов
-    web/                     серверный рендеринг
-      templates.py           загрузка HTML-шаблонов
-      views.py               HTML dashboard и partials
-      charts.py              PNG-графики
-    cli.py                   интерфейс командной строки
+  api/                       HTTP-слой FastAPI
+    app.py                   создание приложения, middleware, static
+    dependencies.py          сессия, текущий пользователь, роли
+    schemas.py               Pydantic-модели запросов
+    routes/                  маршруты: pages, alerts, admin, reports, system
+  analytics/                 ML и офлайн-аналитика
+    data_loader.py           загрузка NAB, регулярная сетка, разметка
+    audit.py                 аудит данных и сезонности
+    features.py              пакетные и онлайн-признаки
+    detector.py              детектор и калибровка evidence
+    actions.py               автомат эпизодов и дедупликация
+    baseline.py              baseline этапа 2
+    evaluator.py             event-level и point-level метрики
+    pipeline.py              train/evaluate/persist
+    reports.py               графики и итоговый отчёт
+  core/                      конфиг, БД, аутентификация
+  infrastructure/            PostgreSQL, CSV/PDF, JasperReports, schema.sql
+  services/                  сценарии приложения
+    replay.py                replay-демо и обработка ручных точек
+    alerts.py                выборка алертов для dashboard
+    reports.py               подготовка CSV/PDF-отчётов
+  web/                       серверный рендеринг
+    templates.py             загрузка HTML-шаблонов
+    views.py                 HTML dashboard и partials
+    charts.py                PNG-графики
+  cli.py                     интерфейс командной строки
 frontend/                    frontend-ассеты
   templates/                 dashboard.html, login.html
   static/css/                dashboard.css
@@ -238,7 +237,7 @@ Stress-набор (`machine_temperature`, `nyc_taxi`, `speed_t4013`,
 ## Демонстрация
 
 ```bash
-python -m nab_system.cli demo
+python -m backend.cli demo
 ```
 
 Replay использует `ec2_request_latency_system_failure` вокруг первого сбоя в
@@ -249,7 +248,7 @@ evidence пересекает критический порог, и восста
 ## HTTP-сервис
 
 ```bash
-python -m nab_system.cli serve --port 8000
+python -m backend.cli serve --port 8000
 # или: python scripts/serve.py --port 8000
 ```
 

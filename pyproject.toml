@@ -23,14 +23,18 @@ dependencies = [
 ]
 
 [project.scripts]
-nab-anomaly = "nab_system.cli:main"
+nab-anomaly = "backend.cli:main"
 
 [tool.setuptools]
-package-dir = {"" = "backend/src"}
+package-dir = {"" = "."}
 
 [tool.setuptools.packages.find]
-where = ["backend/src"]
+where = ["."]
+include = ["backend*"]
+
+[tool.setuptools.package-data]
+"backend.infrastructure" = ["schema.sql", "jasper/*.jrxml"]
 
 [tool.pytest.ini_options]
-pythonpath = ["backend/src"]
+pythonpath = ["."]
 testpaths = ["tests"]

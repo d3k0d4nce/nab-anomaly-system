@@ -14,6 +14,15 @@ from ..core.config import risk_thresholds
 from .features import FEATURE_NAMES, FeatureContext, build_features, fit_context
 
 
+class _CompatUnpickler(pickle.Unpickler):
+    """Load artifacts created before the package moved from nab_system to backend."""
+
+    def find_class(self, module: str, name: str) -> Any:
+        if module == "nab_system" or module.startswith("nab_system."):
+            module = "backend" + module[len("nab_system"):]
+        return super().find_class(module, name)
+
+
 class TailModel:
     """Peaks-over-threshold model for one scale-free feature."""
 
@@ -253,4 +262,4 @@ class AnomalyDetector:
     @staticmethod
     def load(path: str) -> "AnomalyDetector":
         with open(path, "rb") as fh:
-            return pickle.load(fh)
+            return _CompatUnpickler(fh).load()

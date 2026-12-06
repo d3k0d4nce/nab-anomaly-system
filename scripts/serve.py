@@ -5,11 +5,11 @@ import argparse
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend" / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import uvicorn
 
-from nab_system.api.app import create_app
+from backend.api.app import create_app
 
 
 def main() -> None:

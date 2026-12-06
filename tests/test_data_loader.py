@@ -1,8 +1,8 @@
 import numpy as np
 import pandas as pd
 
-from nab_system.analytics.data_loader import regularize, split_ranges
-from nab_system.infrastructure.repository import normalize_ts
+from backend.analytics.data_loader import regularize, split_ranges
+from backend.infrastructure.repository import normalize_ts
 
 
 def test_regularize_marks_short_gaps():

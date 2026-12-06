@@ -1,11 +1,11 @@
 import numpy as np
 import pandas as pd
 
-from nab_system.core.config import load_config
-from nab_system import detector as legacy_detector
-from nab_system import features as legacy_features
-from nab_system.analytics.detector import AnomalyDetector
-from nab_system.analytics.features import FeatureContext
+from backend.core.config import load_config
+from backend import detector as legacy_detector
+from backend import features as legacy_features
+from backend.analytics.detector import AnomalyDetector
+from backend.analytics.features import FeatureContext
 
 
 def test_legacy_pickle_modules_resolve_to_current_classes():

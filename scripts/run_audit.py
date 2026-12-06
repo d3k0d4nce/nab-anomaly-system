@@ -5,9 +5,9 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend" / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from nab_system.analytics.audit import run_audit
+from backend.analytics.audit import run_audit
 
 
 def main() -> None:
