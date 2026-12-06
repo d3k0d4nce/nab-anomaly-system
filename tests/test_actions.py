@@ -1,7 +1,7 @@
 import pandas as pd
 
-from nab_system.actions import INCIDENT, SKIP, WARNING, ActionEngine
-from nab_system.detector import DetectorParams
+from nab_system.analytics.actions import INCIDENT, SKIP, WARNING, ActionEngine
+from nab_system.analytics.detector import DetectorParams
 
 
 def make_params():

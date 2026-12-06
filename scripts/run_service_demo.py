@@ -4,9 +4,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend" / "src"))
 
-from nab_system.service import ReplayService
+from nab_system.services.replay import ReplayService
 
 
 def main() -> None:

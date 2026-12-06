@@ -3,9 +3,9 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from nab_system.actions import SKIP
-from nab_system.features import FEATURE_NAMES
-from nab_system.service import ReplayService
+from nab_system.analytics.actions import SKIP
+from nab_system.analytics.features import FEATURE_NAMES
+from nab_system.services.replay import ReplayService
 
 
 class FakeOnline:

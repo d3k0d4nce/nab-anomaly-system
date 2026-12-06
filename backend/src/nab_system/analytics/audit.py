@@ -7,7 +7,7 @@ from typing import Any, Dict, List
 import numpy as np
 import pandas as pd
 
-from .config import all_series_entries, load_config
+from ..core.config import all_series_entries, load_config
 from .data_loader import build_series_frame, load_labels, load_raw_series
 
 

@@ -4,10 +4,10 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend" / "src"))
 
-from nab_system.config import load_config
-from nab_system.db import apply_schema, reset_schema
+from nab_system.core.config import load_config
+from nab_system.core.db import apply_schema, reset_schema
 
 
 def main() -> None:

@@ -10,7 +10,7 @@ from scipy.stats import genpareto
 from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression
 
-from .config import risk_thresholds
+from ..core.config import risk_thresholds
 from .features import FEATURE_NAMES, FeatureContext, build_features, fit_context
 
 

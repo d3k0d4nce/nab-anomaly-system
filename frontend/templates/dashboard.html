@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NAB Anomaly Monitor</title>
+<link rel="stylesheet" href="/static/css/dashboard.css">
+</head>
+<body>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div class="topbar">
+  <div class="brand">NAB <span>Anomaly Monitor</span></div>
+  <div class="user">
+    <span>$user_name</span>
+    <span class="badge">$role</span>
+    <a class="ghost" href="/logout">Выйти</a>
+  </div>
+</div>
+<div class="wrap">
+  <div class="grid" id="kpis">
+    $kpis
+  </div>
+
+  <div class="section card">
+    <div class="toolbar">
+      <div>
+        <div class="muted" style="font-size:12px;margin-bottom:5px;">Ряд</div>
+        <select id="series">$series_options</select>
+      </div>
+      <div style="flex:1"></div>
+      <span id="chart-updated" class="muted" style="font-size:12px;"></span>
+      <button id="refresh-chart" class="ghost" type="button">Обновить график</button>
+      <a class="ghost" href="/docs" style="padding:9px 11px;border:1px solid var(--border);border-radius:10px;">API docs</a>
+    </div>
+    <img id="chart" class="chart" src="$chart_src" alt="series chart">
+  </div>
+
+  $observe_block
+
+  $reports_block
+
+  $users_block
+
+  <div class="section card">
+    <h2>Последние алерты <span id="alert-count" class="muted" style="font-size:12px;font-weight:400;">$alert_count</span></h2>
+    $alert_filters
+    <table>
+      <thead><tr><th>Время</th><th>Ряд</th><th>Тип</th><th>Статус</th><th>Характер</th><th>Evidence</th><th>Лимит</th><th>Проверка</th><th>Действия</th></tr></thead>
+      <tbody id="alert-rows">$alert_rows</tbody>
+    </table>
+    <div id="pagination">$pagination</div>
+  </div>
+
+</div>
+<script src="/static/js/dashboard.js" defer></script>
+</body>
+</html>

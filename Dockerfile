@@ -18,7 +18,8 @@ COPY requirements.txt ./
 RUN pip install -r requirements.txt
 
 COPY pyproject.toml README.md config.yaml ./
-COPY src ./src
+COPY backend ./backend
+COPY frontend ./frontend
 COPY scripts ./scripts
 RUN pip install -e . --no-build-isolation
 

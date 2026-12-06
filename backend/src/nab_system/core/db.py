@@ -7,8 +7,8 @@ from typing import Any, Dict, Iterator
 import psycopg2
 from psycopg2 import sql
 
-ROOT = Path(__file__).resolve().parents[2]
-SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
+ROOT = Path(__file__).resolve().parents[4]
+SCHEMA_PATH = Path(__file__).resolve().parents[1] / "infrastructure" / "schema.sql"
 
 
 def _conn_kwargs(cfg: Dict[str, Any], dbname: str | None = None) -> Dict[str, Any]:

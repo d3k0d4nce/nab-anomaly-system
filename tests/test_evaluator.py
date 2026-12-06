@@ -1,6 +1,6 @@
 import pandas as pd
 
-from nab_system.evaluator import Detection, Window, aggregate, match_detections
+from nab_system.analytics.evaluator import Detection, Window, aggregate, match_detections
 
 
 def test_episode_can_cover_multiple_windows():

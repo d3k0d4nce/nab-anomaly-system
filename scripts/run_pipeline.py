@@ -5,9 +5,9 @@ import argparse
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend" / "src"))
 
-from nab_system.pipeline import run_pipeline
+from nab_system.analytics.pipeline import run_pipeline
 
 
 def main() -> None:

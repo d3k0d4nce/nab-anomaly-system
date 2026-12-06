@@ -115,24 +115,39 @@ Docker Compose читает `.env`; локальный запуск Python чи�
 ## Структура проекта
 
 ```
+backend/                     backend-приложение
+  src/nab_system/
+    api/                     HTTP-слой FastAPI
+      app.py                 создание приложения, middleware, static
+      dependencies.py        сессия, текущий пользователь, роли
+      schemas.py             Pydantic-модели запросов
+      routes/                маршруты: pages, alerts, admin, reports, system
+    analytics/               ML и офлайн-аналитика
+      data_loader.py         загрузка NAB, регулярная сетка, разметка
+      audit.py               аудит данных и сезонности
+      features.py            пакетные и онлайн-признаки
+      detector.py            детектор и калибровка evidence
+      actions.py             автомат эпизодов и дедупликация
+      baseline.py            baseline этапа 2
+      evaluator.py           event-level и point-level метрики
+      pipeline.py            train/evaluate/persist
+      reports.py             графики и итоговый отчёт
+    core/                    конфиг, БД, аутентификация
+    infrastructure/          PostgreSQL, CSV/PDF, JasperReports, schema.sql
+    services/                сценарии приложения
+      replay.py              replay-демо и обработка ручных точек
+      alerts.py              выборка алертов для dashboard
+      reports.py             подготовка CSV/PDF-отчётов
+    web/                     серверный рендеринг
+      templates.py           загрузка HTML-шаблонов
+      views.py               HTML dashboard и partials
+      charts.py              PNG-графики
+    cli.py                   интерфейс командной строки
+frontend/                    frontend-ассеты
+  templates/                 dashboard.html, login.html
+  static/css/                dashboard.css
+  static/js/                 dashboard.js
 config.yaml                  пороги, split, benchmark и stress-ряды, демо
-src/nab_system/
-  config.py                  загрузка конфига и карта рисков
-  db.py, schema.sql          подключение, схема, reset/init
-  repository.py              все SQL-операции
-  data_loader.py             загрузка NAB, CSV, регулярная сетка, разметка
-  audit.py                   аудит качества данных и сезонности
-  features.py                пакетные и онлайн причинные признаки
-  detector.py                GPD-модель хвоста, evidence, калибровка
-  actions.py                 конечный автомат эпизодов и дедупликация
-  baseline.py                baseline этапа 2
-  evaluator.py               event-level и point-level метрики
-  pipeline.py                оркестрация train/evaluate/persist
-  service.py                 replay-демо и FastAPI-приложение, auth-маршруты
-  auth.py                    PBKDF2-хеширование паролей, пользователи и роли
-  dashboard.py               серверный dashboard и PNG-графики
-  reports.py                 графики и итоговый отчёт
-  cli.py                     интерфейс командной строки
 scripts/                     тонкие точки входа
 docker/                      конфиг nginx и entrypoint контейнера
 Dockerfile, docker-compose.yml

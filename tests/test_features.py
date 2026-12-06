@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from nab_system.features import (
+from nab_system.analytics.features import (
     FEATURE_NAMES,
     OnlineFeatureState,
     build_features,

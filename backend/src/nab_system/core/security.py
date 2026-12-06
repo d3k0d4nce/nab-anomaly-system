@@ -8,7 +8,7 @@ import re
 import secrets
 from typing import Any, Dict, List, Optional
 
-from . import repository as repo
+from ..infrastructure import repository as repo
 
 DUTY_ROLE = "operator"
 ADMIN_ROLE = "admin"

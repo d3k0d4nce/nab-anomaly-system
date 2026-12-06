@@ -4,13 +4,13 @@ import argparse
 import json
 from pathlib import Path
 
-from .audit import run_audit
-from .config import load_config
-from .db import apply_schema, connect, reset_schema
-from .pipeline import run_pipeline
-from .reports import generate_reports
-from .repository import fetch_alerts, fetch_quality_stats
-from .service import ReplayService
+from .analytics.audit import run_audit
+from .core.config import load_config
+from .core.db import apply_schema, connect, reset_schema
+from .analytics.pipeline import run_pipeline
+from .analytics.reports import generate_reports
+from .infrastructure.repository import fetch_alerts, fetch_quality_stats
+from .services.replay import ReplayService
 
 
 def cmd_init_db(args: argparse.Namespace) -> None:
@@ -64,7 +64,7 @@ def cmd_stats(args: argparse.Namespace) -> None:
 def cmd_serve(args: argparse.Namespace) -> None:
     import uvicorn
 
-    from .service import create_app
+    from .api.app import create_app
 
     app = create_app(args.config)
     uvicorn.run(app, host=args.host, port=args.port)

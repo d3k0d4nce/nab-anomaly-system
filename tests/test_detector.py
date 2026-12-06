@@ -1,8 +1,8 @@
 import numpy as np
 import pandas as pd
 
-from nab_system.config import load_config
-from nab_system.detector import AnomalyDetector
+from nab_system.core.config import load_config
+from nab_system.analytics.detector import AnomalyDetector
 
 
 def synthetic_with_spike(n=3000, step=300):

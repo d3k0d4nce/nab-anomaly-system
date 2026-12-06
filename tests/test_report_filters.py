@@ -3,8 +3,8 @@ from datetime import date
 import pytest
 from fastapi import HTTPException
 
-from nab_system.repository import _alert_filter_sql
-from nab_system.service import _period_label, _report_period, _require_report_data
+from nab_system.infrastructure.repository import _alert_filter_sql
+from nab_system.services.reports import period_label, report_period, require_report_data
 
 
 def test_alert_filter_includes_inclusive_date_period():
@@ -30,32 +30,32 @@ def test_alert_filter_combines_period_and_existing_filters():
 
 
 def test_report_period_parses_and_validates_dates():
-    start, end = _report_period("2014-01-01", "2014-01-31")
+    start, end = report_period("2014-01-01", "2014-01-31")
     assert start == date(2014, 1, 1)
     assert end == date(2014, 1, 31)
-    assert _report_period("", "") == (None, None)
+    assert report_period("", "") == (None, None)
 
 
 def test_report_period_rejects_bad_or_reversed_dates():
     with pytest.raises(HTTPException):
-        _report_period("not-a-date", "")
+        report_period("not-a-date", "")
     with pytest.raises(HTTPException):
-        _report_period("2014-02-01", "2014-01-01")
+        report_period("2014-02-01", "2014-01-01")
 
 
 def test_period_label_describes_open_ranges():
-    assert _period_label(None, None) == "весь интервал"
-    assert _period_label(date(2014, 1, 1), None) == "с 2014-01-01"
-    assert _period_label(None, date(2014, 1, 31)) == "по 2014-01-31"
+    assert period_label(None, None) == "весь интервал"
+    assert period_label(date(2014, 1, 1), None) == "с 2014-01-01"
+    assert period_label(None, date(2014, 1, 31)) == "по 2014-01-31"
     assert (
-        _period_label(date(2014, 1, 1), date(2014, 1, 31))
+        period_label(date(2014, 1, 1), date(2014, 1, 31))
         == "2014-01-01 — 2014-01-31"
     )
 
 
 def test_require_report_data_rejects_empty_report():
     with pytest.raises(HTTPException) as exc:
-        _require_report_data(False)
+        require_report_data(False)
     assert exc.value.status_code == 404
     assert "Нет данных" in exc.value.detail
-    _require_report_data(True)
+    require_report_data(True)

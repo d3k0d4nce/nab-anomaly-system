@@ -1,4 +1,6 @@
-from nab_system.dashboard import (
+from pathlib import Path
+
+from nab_system.web.views import (
     _alert_rows,
     _kpis,
     alert_filters_html,
@@ -6,6 +8,10 @@ from nab_system.dashboard import (
     dashboard_html,
     pagination_html,
 )
+
+FRONTEND_DIR = Path(__file__).resolve().parents[1] / "frontend"
+CSS = (FRONTEND_DIR / "static" / "css" / "dashboard.css").read_text(encoding="utf-8")
+JS = (FRONTEND_DIR / "static" / "js" / "dashboard.js").read_text(encoding="utf-8")
 
 
 def alert(**overrides):
@@ -153,7 +159,7 @@ def test_reports_block_is_available_for_all_roles_and_keeps_filters():
     assert "/reports/alerts.xlsx" not in html
     assert "/reports/quality" not in html
     assert 'class="report-fields"' in html
-    assert "grid-template-columns: repeat(4, minmax(0, 1fr))" in html
+    assert "grid-template-columns: repeat(4, minmax(0, 1fr))" in CSS
     assert 'class="report-quick"' in html
     assert 'class="report-quick-label"' in html
     assert 'id="report-series"' in html
@@ -166,12 +172,14 @@ def test_reports_block_is_available_for_all_roles_and_keeps_filters():
     assert "Качество детекции" not in html
     assert 'id="stat-rows"' not in html
     assert 'id="toast"' in html
-    assert "background: #ffffff; color: #111827" in html
-    assert ".toast.toast-error" in html
-    assert "function showToast" in html
-    assert "async function downloadReport" in html
-    assert "cache: 'no-store'" in html
-    assert "link.addEventListener('click', downloadReport)" in html
+    assert '<link rel="stylesheet" href="/static/css/dashboard.css">' in html
+    assert '<script src="/static/js/dashboard.js" defer></script>' in html
+    assert "background: #ffffff; color: #111827" in CSS
+    assert ".toast.toast-error" in CSS
+    assert "function showToast" in JS
+    assert "async function downloadReport" in JS
+    assert "cache: 'no-store'" in JS
+    assert "link.addEventListener('click', downloadReport)" in JS
 
 
 def test_chart_series_is_separate_from_alert_filter():
@@ -185,9 +193,9 @@ def test_chart_series_is_separate_from_alert_filter():
         can_operate=True,
         filters={"status": "all", "alert_type": "all", "series": "other"},
     )
-    assert "get('chart_series')" in html
-    assert "url.searchParams.set('chart_series'" in html
-    assert "withChartParam(query ? '/?' + query : '/')" in html
+    assert "get('chart_series')" in JS
+    assert "url.searchParams.set('chart_series'" in JS
+    assert "withChartParam(query ? '/?' + query : '/')" in JS
 
 
 def test_reports_block_has_dedicated_series_selector():
@@ -234,7 +242,7 @@ def test_admin_sees_users_block_with_form_and_table():
         **kwargs,
     )
     assert "Пользователи" in html
-    assert "createOperator(event)" in html
+    assert "createOperator(event)" in JS
     assert "newbie" in html
     assert "new@example.com" in html
 

@@ -85,7 +85,7 @@ else
     echo "skipping pipeline (database and detectors already present)"
 fi
 
-exec uvicorn nab_system.service:create_app \
+exec uvicorn nab_system.api.app:create_app \
     --factory \
     --host 0.0.0.0 \
     --port 8000 \

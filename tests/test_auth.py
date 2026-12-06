@@ -1,8 +1,8 @@
 import pytest
 from fastapi import HTTPException
 
-from nab_system import auth
-from nab_system.auth import (
+from nab_system.core import security as auth
+from nab_system.core.security import (
     ADMIN_ROLE,
     DUTY_ROLE,
     default_users,
@@ -10,7 +10,7 @@ from nab_system.auth import (
     role_allows,
     verify_password,
 )
-from nab_system.service import _authorize_user
+from nab_system.api.dependencies import authorize_user
 
 
 def test_password_hash_roundtrip():
@@ -33,16 +33,16 @@ def test_role_hierarchy_allows_admin_everywhere_but_operator_cannot_observe():
 
 def test_access_denied_without_session_and_for_insufficient_role():
     with pytest.raises(HTTPException) as missing:
-        _authorize_user(None, DUTY_ROLE)
+        authorize_user(None, DUTY_ROLE)
     assert missing.value.status_code == 401
 
     operator = {"login": "operator", "role": DUTY_ROLE}
     with pytest.raises(HTTPException) as forbidden:
-        _authorize_user(operator, ADMIN_ROLE)
+        authorize_user(operator, ADMIN_ROLE)
     assert forbidden.value.status_code == 403
 
-    assert _authorize_user(operator, DUTY_ROLE) is operator
-    assert _authorize_user({"login": "admin", "role": ADMIN_ROLE}, ADMIN_ROLE)[
+    assert authorize_user(operator, DUTY_ROLE) is operator
+    assert authorize_user({"login": "admin", "role": ADMIN_ROLE}, ADMIN_ROLE)[
         "login"
     ] == "admin"
 

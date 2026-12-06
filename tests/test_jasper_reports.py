@@ -1,6 +1,6 @@
 from pathlib import Path
 
-JASPER_DIR = Path(__file__).resolve().parents[1] / "src" / "nab_system" / "jasper"
+JASPER_DIR = Path(__file__).resolve().parents[1] / "backend" / "src" / "nab_system" / "infrastructure" / "jasper"
 
 
 def test_pdf_template_keeps_charts():
