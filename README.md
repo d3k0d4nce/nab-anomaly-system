@@ -249,8 +249,9 @@ python -m nab_system.cli serve --port 8000
 Endpoints:
 
 - `GET /` — HTML dashboard (нужен логин, автообновление каждые 10 с);
-  query: `page`, `qpage`, `status`, `alert_type`, `series`;
-- `GET /dashboard/partials` — HTML-фрагменты KPI/алертов/статистики/пагинации
+  query: `page`, `status`, `alert_type`, `series`, `chart_series`;
+  `series` фильтрует историю алертов, `chart_series` выбирает ряд графика;
+- `GET /dashboard/partials` — HTML-фрагменты KPI/алертов/пагинации
   для живых обновлений; те же query-параметры, что у `/`;
 - `GET /chart/{series}.png` — график с test-разметкой, действиями и evidence;
 - `GET /login`, `POST /login`, `GET /logout` — аутентификация по сессии;
@@ -314,8 +315,8 @@ Dashboard показывает очередь алертов, сначала н�
 (`observations.ts`), по 10 алертов на страницу с пагинацией и фильтрами по
 статусу (`ACTIVE`/`OPEN`/`ACKNOWLEDGED`/`CLOSED`), типу
 (`WARNING`/`INCIDENT`) и ряду. В заголовке отображается видимый диапазон и
-общее число. Таблица качества пагинируется отдельно, по 10 строк на страницу
-(`qpage`), и сохраняет фильтры и страницу алертов. Действия: `В работу`,
+общее число. Качество детекции убрано из dashboard и блока отчётов; метрики
+доступны через `GET /stats` и `reports/final_report.md`. Действия: `В работу`,
 `Реальный сбой`, `Ложная тревога` и `Закрыть` (дежурный инженер).
 Автоматические пилотные проверки хранятся как исторические `check_results`:
 подтверждённые алерты помечаются `ACKNOWLEDGED`, ложные тревоги — `CLOSED`.

@@ -18,7 +18,7 @@ Stages 2–4: data audit, split, baseline, combined detector, action policy, qua
 | exchange-4_cpm_results | 1647 | 3600 | 4 | 7200.000 | 4 | 0.034 | 4 | 166 |
 | ec2_cpu_utilization_24ae8d | 4032 | 300 | 0 | 0.000 | 0 | 0.237 | 2 | 402 |
 
-Full audit: `reports/data_audit.md`, `reports/data_audit.json`. Missing short gaps are linearly interpolated (≤ 6 points); longer gaps are kept as NaN and are not used for fitting.
+Full audit: `reports/data_audit.md`, `reports/data_audit.json`. Missing short gaps are linearly interpolated (≤ 6 points); longer gaps are kept as NaN and do not produce anomaly evidence.
 
 ## 2. Split and detector
 

@@ -212,7 +212,7 @@ def generate_reports(cfg_path: str | None = None) -> Path:
         md.append(
             "Full audit: `reports/data_audit.md`, `reports/data_audit.json`. "
             "Missing short gaps are linearly interpolated (≤ 6 points); longer gaps are kept as NaN "
-            "and are not used for fitting.\n"
+            "and do not produce anomaly evidence.\n"
         )
     else:
         md.append("Audit file not found; run `python -m nab_system.cli audit`.\n")

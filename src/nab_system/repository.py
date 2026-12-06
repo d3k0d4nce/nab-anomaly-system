@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import pandas as pd
@@ -108,6 +108,46 @@ def fetch_user_by_id(conn, engineer_id: int) -> Optional[Dict[str, Any]]:
         row = cur.fetchone()
         cols = [c.name for c in cur.description]
     return dict(zip(cols, row)) if row else None
+
+
+def fetch_user_by_full_name(conn, full_name: str) -> Optional[Dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT engineer_id, full_name, contact, login, role, is_active, is_on_duty
+            FROM duty_engineers WHERE full_name = %s
+            """,
+            (full_name,),
+        )
+        row = cur.fetchone()
+        cols = [c.name for c in cur.description]
+    return dict(zip(cols, row)) if row else None
+
+
+def create_user(conn, user: Dict[str, Any]) -> Dict[str, Any]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO duty_engineers(
+                full_name, contact, login, password_hash, role,
+                is_active, is_on_duty
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+            RETURNING engineer_id, full_name, contact, login, role,
+                      is_active, is_on_duty, created_at
+            """,
+            (
+                user["full_name"],
+                user.get("contact"),
+                user["login"],
+                user["password_hash"],
+                user.get("role", "operator"),
+                bool(user.get("is_active", True)),
+                bool(user.get("is_on_duty", True)),
+            ),
+        )
+        row = cur.fetchone()
+        cols = [c.name for c in cur.description]
+    return dict(zip(cols, row))
 
 
 def upsert_series(conn, meta: Dict[str, Any]) -> int:
@@ -423,6 +463,8 @@ def _alert_filter_sql(
     status: Optional[str] = None,
     alert_type: Optional[str] = None,
     series: Optional[str] = None,
+    date_from: Optional[date] = None,
+    date_to: Optional[date] = None,
 ) -> Tuple[str, List[Any]]:
     clauses: List[str] = []
     params: List[Any] = []
@@ -437,6 +479,12 @@ def _alert_filter_sql(
     if series:
         clauses.append("ts.name = %s")
         params.append(series)
+    if date_from is not None:
+        clauses.append("o.ts >= %s")
+        params.append(date_from)
+    if date_to is not None:
+        clauses.append("o.ts < %s")
+        params.append(date_to + timedelta(days=1))
     return (" WHERE " + " AND ".join(clauses) if clauses else ""), params
 
 
@@ -458,8 +506,10 @@ def fetch_alerts_page(
     status: Optional[str] = None,
     alert_type: Optional[str] = None,
     series: Optional[str] = None,
+    date_from: Optional[date] = None,
+    date_to: Optional[date] = None,
 ) -> List[Dict[str, Any]]:
-    where, params = _alert_filter_sql(status, alert_type, series)
+    where, params = _alert_filter_sql(status, alert_type, series, date_from, date_to)
     with conn.cursor() as cur:
         cur.execute(
             _ALERT_SELECT
@@ -476,8 +526,10 @@ def count_alerts(
     status: Optional[str] = None,
     alert_type: Optional[str] = None,
     series: Optional[str] = None,
+    date_from: Optional[date] = None,
+    date_to: Optional[date] = None,
 ) -> int:
-    where, params = _alert_filter_sql(status, alert_type, series)
+    where, params = _alert_filter_sql(status, alert_type, series, date_from, date_to)
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -664,6 +716,23 @@ def fetch_series_names(conn) -> List[str]:
         return [row[0] for row in cur.fetchall()]
 
 
+def fetch_alert_date_range(conn) -> Dict[str, Optional[str]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT min(o.ts)::date AS date_min, max(o.ts)::date AS date_max
+            FROM alerts a
+            JOIN decisions d ON d.decision_id = a.decision_id
+            JOIN observations o ON o.observation_id = d.observation_id
+            """
+        )
+        row = cur.fetchone()
+    return {
+        "date_min": row[0].isoformat() if row and row[0] else None,
+        "date_max": row[1].isoformat() if row and row[1] else None,
+    }
+
+
 def fetch_dashboard_counts(conn) -> Dict[str, Any]:
     with conn.cursor() as cur:
         cur.execute("SELECT count(*) FROM time_series")
@@ -842,7 +911,22 @@ def fetch_quality_stats(
     conn,
     limit: int = 100,
     offset: int = 0,
+    date_from: Optional[date] = None,
+    date_to: Optional[date] = None,
+    series: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
+    clauses: List[str] = []
+    params: List[Any] = []
+    if date_from is not None:
+        clauses.append("q.computed_at >= %s")
+        params.append(date_from)
+    if date_to is not None:
+        clauses.append("q.computed_at < %s")
+        params.append(date_to + timedelta(days=1))
+    if series:
+        clauses.append("ts.name = %s")
+        params.append(series)
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -850,10 +934,10 @@ def fetch_quality_stats(
                    q.recall, q.precision, q.f1, q.fp_per_24h, q.cost_units
             FROM quality_stats q
             LEFT JOIN time_series ts USING(series_id)
-            ORDER BY q.stats_id DESC
-            LIMIT %s OFFSET %s
-            """,
-            (int(limit), int(offset)),
+            """
+            + where
+            + " ORDER BY q.stats_id DESC LIMIT %s OFFSET %s",
+            (*params, int(limit), int(offset)),
         )
         cols = [c.name for c in cur.description]
         return [dict(zip(cols, row)) for row in cur.fetchall()]

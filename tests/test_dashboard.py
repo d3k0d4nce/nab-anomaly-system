@@ -5,7 +5,6 @@ from nab_system.dashboard import (
     alert_range_text,
     dashboard_html,
     pagination_html,
-    quality_pagination_html,
 )
 
 
@@ -106,32 +105,6 @@ def test_pagination_preserves_filters():
     assert "page=3" in html
 
 
-def test_alert_pagination_preserves_quality_page():
-    html = pagination_html(
-        1,
-        37,
-        {"status": "all", "alert_type": "all", "series": "all"},
-        quality_page=2,
-    )
-    assert "page=2" in html
-    assert "qpage=2" in html
-
-
-def test_quality_pagination_preserves_alert_page_and_filters():
-    html = quality_pagination_html(
-        2,
-        25,
-        {"status": "ACTIVE", "alert_type": "WARNING", "series": "nyc_taxi"},
-        alert_page=3,
-    )
-    assert "Страница 2 из 3" in html
-    assert "qpage=3" in html
-    assert "page=3" in html
-    assert "status=ACTIVE" in html
-    assert "alert_type=WARNING" in html
-    assert "series=nyc_taxi" in html
-
-
 def test_alert_filters_mark_current_values():
     html = alert_filters_html(
         {"status": "ACTIVE", "alert_type": "INCIDENT", "series": "nyc_taxi"},
@@ -148,7 +121,6 @@ def test_manual_point_and_footer_visibility():
         "series_names": ["series"],
         "selected": "series",
         "alerts": [],
-        "stats": [],
         "counts": {},
     }
     operator_html = dashboard_html(can_observe=False, can_operate=True, **kwargs)
@@ -157,3 +129,124 @@ def test_manual_point_and_footer_visibility():
 
     admin_html = dashboard_html(can_observe=True, can_operate=True, **kwargs)
     assert "Ручная точка" in admin_html
+
+
+def test_reports_block_is_available_for_all_roles_and_keeps_filters():
+    kwargs = {
+        "user": {"full_name": "Пользователь", "login": "user", "role": "operator"},
+        "series_names": ["series"],
+        "selected": "series",
+        "alerts": [],
+        "counts": {},
+        "filters": {"status": "ACTIVE", "alert_type": "all", "series": "all"},
+    }
+    html = dashboard_html(
+        can_observe=False,
+        can_operate=True,
+        date_min="2014-01-01",
+        date_max="2014-04-30",
+        **kwargs,
+    )
+    assert "Отчёты" in html
+    assert "/reports/alerts.csv?status=ACTIVE" in html
+    assert "/reports/alerts.pdf?status=ACTIVE" in html
+    assert "/reports/alerts.xlsx" not in html
+    assert "/reports/quality" not in html
+    assert 'class="report-fields"' in html
+    assert "grid-template-columns: repeat(4, minmax(0, 1fr))" in html
+    assert 'class="report-quick"' in html
+    assert 'class="report-quick-label"' in html
+    assert 'id="report-series"' in html
+    assert 'id="report-from"' in html
+    assert 'id="report-to"' in html
+    assert 'data-date-max="2014-04-30"' in html
+    assert 'data-report-days="30"' in html
+    assert html.count('class="report-card"') == 2
+    assert "PDF и XLSX собираются в JasperReports" not in html
+    assert "Качество детекции" not in html
+    assert 'id="stat-rows"' not in html
+    assert 'id="toast"' in html
+    assert "background: #ffffff; color: #111827" in html
+    assert ".toast.toast-error" in html
+    assert "function showToast" in html
+    assert "async function downloadReport" in html
+    assert "cache: 'no-store'" in html
+    assert "link.addEventListener('click', downloadReport)" in html
+
+
+def test_chart_series_is_separate_from_alert_filter():
+    html = dashboard_html(
+        user={"full_name": "Пользователь", "login": "user", "role": "operator"},
+        series_names=["series", "other"],
+        selected="series",
+        alerts=[],
+        counts={},
+        can_observe=False,
+        can_operate=True,
+        filters={"status": "all", "alert_type": "all", "series": "other"},
+    )
+    assert "get('chart_series')" in html
+    assert "url.searchParams.set('chart_series'" in html
+    assert "withChartParam(query ? '/?' + query : '/')" in html
+
+
+def test_reports_block_has_dedicated_series_selector():
+    html = dashboard_html(
+        user={"full_name": "Пользователь", "login": "user", "role": "operator"},
+        series_names=["series", "other"],
+        selected="series",
+        alerts=[],
+        counts={},
+        can_observe=False,
+        can_operate=True,
+        filters={"status": "all", "alert_type": "all", "series": "other"},
+    )
+    assert '<select id="report-series">' in html
+    assert '<option value="other" selected>other</option>' in html
+    assert "/reports/alerts.pdf?series=other" in html
+    assert "/reports/quality" not in html
+
+
+def test_admin_sees_users_block_with_form_and_table():
+    kwargs = {
+        "user": {"full_name": "Администратор", "login": "admin", "role": "admin"},
+        "series_names": ["series"],
+        "selected": "series",
+        "alerts": [],
+        "counts": {},
+    }
+    html = dashboard_html(
+        can_observe=True,
+        can_operate=True,
+        users=[
+            {
+                "engineer_id": 2,
+                "full_name": "Новый Оператор",
+                "login": "newbie",
+                "contact": "new@example.com",
+                "role": "operator",
+                "is_active": True,
+                "is_on_duty": True,
+                "created_at": "2020-01-01 00:00:00",
+            }
+        ],
+        can_manage_users=True,
+        **kwargs,
+    )
+    assert "Пользователи" in html
+    assert "createOperator(event)" in html
+    assert "newbie" in html
+    assert "new@example.com" in html
+
+
+def test_operator_does_not_see_users_block():
+    kwargs = {
+        "user": {"full_name": "Пользователь", "login": "user", "role": "operator"},
+        "series_names": ["series"],
+        "selected": "series",
+        "alerts": [],
+        "counts": {},
+    }
+    html = dashboard_html(can_observe=False, can_operate=True, **kwargs)
+    assert "Пользователи" not in html
+    assert 'id="user-full-name"' not in html

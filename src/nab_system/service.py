@@ -4,8 +4,9 @@ import logging
 import math
 import time
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
@@ -15,6 +16,8 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import auth
 from . import dashboard
+from . import export
+from . import jasper_reports
 from . import repository as repo
 from .actions import SKIP, ActionEngine, DecisionRecord
 from .config import load_config
@@ -25,7 +28,7 @@ from .features import OnlineFeatureState
 WARNING = "WARNING"
 INCIDENT = "INCIDENT"
 ALERT_PAGE_SIZE = 10
-QUALITY_PAGE_SIZE = 10
+LOG = logging.getLogger(__name__)
 
 
 def _alert_view(
@@ -67,24 +70,6 @@ def _alert_view(
         "pages": pages,
         "total": total,
         "page_size": ALERT_PAGE_SIZE,
-    }
-
-
-def _quality_view(conn, page: int) -> Dict[str, Any]:
-    total = repo.count_quality_stats(conn)
-    pages = max(1, (total + QUALITY_PAGE_SIZE - 1) // QUALITY_PAGE_SIZE)
-    page = min(max(1, int(page)), pages)
-    stats = repo.fetch_quality_stats(
-        conn,
-        limit=QUALITY_PAGE_SIZE,
-        offset=(page - 1) * QUALITY_PAGE_SIZE,
-    )
-    return {
-        "stats": stats,
-        "page": page,
-        "pages": pages,
-        "total": total,
-        "page_size": QUALITY_PAGE_SIZE,
     }
 
 
@@ -431,10 +416,28 @@ class ReplayService:
         return {"rows": rows, "counts": counts, "window": window, "onset": onset}
 
 
+    def create_operator(
+        self,
+        full_name: str,
+        login: str,
+        password: str,
+        contact: str = "",
+    ) -> Dict[str, Any]:
+        with connect(self.cfg) as conn:
+            return auth.create_operator(conn, full_name, login, password, contact)
+
+
 class ObserveRequest(BaseModel):
     series: str
     timestamp: str
     value: float
+
+
+class CreateOperatorRequest(BaseModel):
+    full_name: str
+    login: str
+    password: str
+    contact: str = ""
 
 
 class AlertCheckRequest(BaseModel):
@@ -449,6 +452,81 @@ class AlertCloseRequest(BaseModel):
 
 def _safe_next(value: str) -> str:
     return value if value.startswith("/") and not value.startswith("//") else "/"
+
+
+def _authorize_user(
+    user: Optional[Dict[str, Any]], minimum: str
+) -> Dict[str, Any]:
+    if user is None:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    if not auth.role_allows(user["role"], minimum):
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    return user
+
+
+def _parse_report_date(value: str, field: str) -> Optional[date]:
+    value = (value or "").strip()
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400, detail=f"{field} должна быть в формате YYYY-MM-DD"
+        ) from exc
+
+
+def _report_period(date_from: str, date_to: str) -> Tuple[Optional[date], Optional[date]]:
+    start = _parse_report_date(date_from, "Дата начала")
+    end = _parse_report_date(date_to, "Дата окончания")
+    if start is not None and end is not None and start > end:
+        raise HTTPException(
+            status_code=400, detail="Дата начала не может быть позже даты окончания"
+        )
+    return start, end
+
+
+def _require_report_data(has_data: bool) -> None:
+    if not has_data:
+        raise HTTPException(
+            status_code=404,
+            detail="Нет данных для отчёта за выбранный период",
+        )
+
+
+def _period_label(start: Optional[date], end: Optional[date]) -> str:
+    if start is not None and end is not None:
+        return f"{start.isoformat()} — {end.isoformat()}"
+    if start is not None:
+        return f"с {start.isoformat()}"
+    if end is not None:
+        return f"по {end.isoformat()}"
+    return "весь интервал"
+
+
+def _report_subtitle(
+    total: int,
+    status: str,
+    alert_type: str,
+    series: Optional[str],
+    start: Optional[date] = None,
+    end: Optional[date] = None,
+) -> str:
+    filters = []
+    if status and status != "all":
+        filters.append(f"статус={status}")
+    if alert_type and alert_type != "all":
+        filters.append(f"тип={alert_type}")
+    if series and series != "all":
+        filters.append(f"ряд={series}")
+    return " · ".join(
+        [
+            f"Период: {_period_label(start, end)}",
+            f"Строк: {total}",
+            "Фильтр: " + (", ".join(filters) if filters else "все"),
+            "Сформировано: " + pd.Timestamp.now().strftime("%Y-%m-%d %H:%M"),
+        ]
+    )
 
 
 def create_app(cfg_path: Optional[str] = None):
@@ -476,12 +554,7 @@ def create_app(cfg_path: Optional[str] = None):
 
     def require_role(minimum: str):
         def dependency(request: Request) -> Dict[str, Any]:
-            user = current_user(request)
-            if user is None:
-                raise HTTPException(status_code=401, detail="Authentication required")
-            if not auth.role_allows(user["role"], minimum):
-                raise HTTPException(status_code=403, detail="Insufficient role")
-            return user
+            return _authorize_user(current_user(request), minimum)
 
         return dependency
 
@@ -526,42 +599,51 @@ def create_app(cfg_path: Optional[str] = None):
     def index(
         request: Request,
         page: int = 1,
-        qpage: int = 1,
         status: str = "all",
         alert_type: str = "all",
         series: Optional[str] = None,
+        chart_series: Optional[str] = None,
     ):
         user = current_user(request)
         if user is None:
             return RedirectResponse("/login?next=/", status_code=303)
+        is_admin = auth.role_allows(user["role"], "admin")
         with connect(service.cfg) as conn:
             names = repo.fetch_series_names(conn)
-            selected = series if series in names else (names[0] if names else "")
+            selected = (
+                chart_series
+                if chart_series in names
+                else (names[0] if names else "")
+            )
             view = _alert_view(conn, names, page, status, alert_type, series)
-            quality = _quality_view(conn, qpage)
             counts = repo.fetch_dashboard_counts(conn)
-        return dashboard.dashboard_html(
+            date_range = repo.fetch_alert_date_range(conn)
+            users = repo.fetch_users(conn) if is_admin else []
+        html = dashboard.dashboard_html(
             user,
             names,
             selected,
             view["alerts"],
-            quality["stats"],
             counts,
-            auth.role_allows(user["role"], "admin"),
+            is_admin,
             can_operate=auth.role_allows(user["role"], "operator"),
             filters=view["filters"],
             page=view["page"],
             total_alerts=view["total"],
             page_size=view["page_size"],
-            total_stats=quality["total"],
-            quality_page=quality["page"],
-            quality_page_size=quality["page_size"],
+            users=users,
+            can_manage_users=is_admin,
+            date_min=date_range["date_min"],
+            date_max=date_range["date_max"],
+        )
+        return HTMLResponse(
+            html,
+            headers={"Cache-Control": "no-store, max-age=0"},
         )
 
     @app.get("/dashboard/partials")
     def dashboard_partials(
         page: int = 1,
-        qpage: int = 1,
         status: str = "all",
         alert_type: str = "all",
         series: Optional[str] = None,
@@ -570,24 +652,12 @@ def create_app(cfg_path: Optional[str] = None):
         with connect(service.cfg) as conn:
             names = repo.fetch_series_names(conn)
             view = _alert_view(conn, names, page, status, alert_type, series)
-            quality = _quality_view(conn, qpage)
             counts = repo.fetch_dashboard_counts(conn)
         can_operate = auth.role_allows(user["role"], "operator")
         return JSONResponse(
             {
                 "kpis": dashboard.kpis_html(counts),
                 "alerts": dashboard.alert_rows_html(view["alerts"], can_operate),
-                "stats": dashboard.stat_rows_html(quality["stats"]),
-                "stat_count": dashboard.alert_range_text(
-                    quality["page"], quality["total"], quality["page_size"]
-                ),
-                "stat_pagination": dashboard.quality_pagination_html(
-                    quality["page"],
-                    quality["total"],
-                    view["filters"],
-                    view["page"],
-                    quality["page_size"],
-                ),
                 "alert_count": dashboard.alert_range_text(
                     view["page"], view["total"], view["page_size"]
                 ),
@@ -596,7 +666,6 @@ def create_app(cfg_path: Optional[str] = None):
                     view["total"],
                     view["filters"],
                     view["page_size"],
-                    quality_page=quality["page"],
                 ),
             }
         )
@@ -612,6 +681,126 @@ def create_app(cfg_path: Optional[str] = None):
     @app.get("/me")
     def me(user: Dict[str, Any] = Depends(require_role("operator"))) -> Dict[str, Any]:
         return user
+
+    @app.get("/users")
+    def users(_user: Dict[str, Any] = Depends(require_role("admin"))) -> List[Dict[str, Any]]:
+        with connect(service.cfg) as conn:
+            return repo.fetch_users(conn)
+
+    @app.post("/users")
+    def create_operator(
+        req: CreateOperatorRequest,
+        _user: Dict[str, Any] = Depends(require_role("admin")),
+    ) -> Dict[str, Any]:
+        try:
+            return service.create_operator(
+                req.full_name, req.login, req.password, req.contact
+            )
+        except ValueError as exc:
+            status = 409 if "уже существует" in str(exc) else 400
+            raise HTTPException(status_code=status, detail=str(exc)) from exc
+
+    def _alert_filters(
+        status: str, alert_type: str, series: Optional[str]
+    ) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+        return (
+            None if status == "all" else status,
+            None if alert_type == "all" else alert_type,
+            None if not series or series == "all" else series,
+        )
+
+    def _alert_report_rows(
+        conn,
+        status: Optional[str],
+        alert_type: Optional[str],
+        series: Optional[str],
+        start: Optional[date],
+        end: Optional[date],
+    ) -> List[Dict[str, Any]]:
+        return repo.fetch_alerts_page(
+            conn,
+            limit=5000,
+            offset=0,
+            status=status,
+            alert_type=alert_type,
+            series=series,
+            date_from=start,
+            date_to=end,
+        )
+
+    @app.get("/reports/alerts.csv")
+    def alerts_csv_report(
+        status: str = "all",
+        alert_type: str = "all",
+        series: Optional[str] = None,
+        date_from: str = "",
+        date_to: str = "",
+        _user: Dict[str, Any] = Depends(require_role("operator")),
+    ) -> Response:
+        start, end = _report_period(date_from, date_to)
+        status_f, type_f, series_f = _alert_filters(status, alert_type, series)
+        with connect(service.cfg) as conn:
+            rows = _alert_report_rows(conn, status_f, type_f, series_f, start, end)
+        _require_report_data(bool(rows))
+        return Response(
+            content=export.alerts_csv(rows),
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": 'attachment; filename="alerts.csv"',
+                "Cache-Control": "no-store",
+            },
+        )
+
+    @app.get("/reports/alerts.pdf")
+    def alerts_pdf_report(
+        status: str = "all",
+        alert_type: str = "all",
+        series: Optional[str] = None,
+        date_from: str = "",
+        date_to: str = "",
+        _user: Dict[str, Any] = Depends(require_role("operator")),
+    ) -> Response:
+        start, end = _report_period(date_from, date_to)
+        status_f, type_f, series_f = _alert_filters(status, alert_type, series)
+        with connect(service.cfg) as conn:
+            total = repo.count_alerts(
+                conn,
+                status=status_f,
+                alert_type=type_f,
+                series=series_f,
+                date_from=start,
+                date_to=end,
+            )
+        _require_report_data(total > 0)
+        subtitle = _report_subtitle(
+            total, status, alert_type, series, start, end
+        )
+        try:
+            payload = jasper_reports.alerts_report(
+                service.cfg,
+                period_label=subtitle,
+                date_from=start.isoformat() if start else "",
+                date_to=end.isoformat() if end else "",
+                series=series_f or "",
+                status=status_f or "",
+                alert_type=type_f or "",
+                formats=["pdf"],
+            )["pdf"]
+        except Exception:
+            LOG.exception("JasperReports alerts PDF failed, using fallback")
+            with connect(service.cfg) as conn:
+                rows = _alert_report_rows(
+                    conn, status_f, type_f, series_f, start, end
+                )
+            payload = export.alerts_pdf(rows, subtitle)
+        return Response(
+            content=payload,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": 'attachment; filename="alerts.pdf"',
+                "Cache-Control": "no-store",
+            },
+        )
 
     @app.get("/series")
     def series(_user: Dict[str, Any] = Depends(require_role("operator"))) -> List[str]:

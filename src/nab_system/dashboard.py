@@ -22,7 +22,6 @@ from .repository import fetch_decision_window, fetch_test_windows, normalize_ts
 
 _CHART_LOCK = threading.Lock()
 ALERT_PAGE_SIZE = 10
-QUALITY_PAGE_SIZE = 10
 
 CSS = """
 :root {
@@ -84,8 +83,54 @@ tr:hover td { background: rgba(91,140,255,.06); }
 .inc { background: rgba(255,92,108,.16); color: var(--red); }
 .ok { background: rgba(53,208,127,.14); color: var(--green); }
 .muted { color: var(--muted); }
+.toast {
+  display: none; position: fixed; top: 18px; right: 18px; z-index: 1000;
+  max-width: 380px; padding: 12px 16px; border-radius: 10px;
+  border: 1px solid #94a3b8; background: #ffffff; color: #111827;
+  font-size: 13px; line-height: 1.4; box-shadow: 0 12px 30px rgba(15,23,42,.28);
+}
+.toast.show { display: block; }
+.toast.toast-error { background: #ffffff; color: #111827; border-color: var(--red); }
+.toast.toast-success { background: #ffffff; color: #111827; border-color: var(--green); }
 .observe { display: grid; grid-template-columns: 2fr 1.2fr auto; gap: 10px; align-items: end; }
 .observe label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 5px; }
+#report-block { padding: 20px 22px; }
+.report-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; align-items: baseline; margin-bottom: 16px; }
+.report-head h2 { margin: 0; }
+.report-head p { margin: 0; color: var(--muted); font-size: 12px; }
+.report-filters {
+  margin-bottom: 18px; padding: 16px 18px;
+  background: rgba(15, 22, 43, .5); border: 1px solid var(--border); border-radius: 12px;
+}
+.report-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.report-fields > div { min-width: 0; }
+.report-fields label, .report-quick-label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 9px; }
+.report-fields input[type="date"], .report-fields select { width: 100%; min-width: 0; height: 40px; }
+.report-quick { display: flex; flex-direction: column; }
+.report-presets { display: flex; gap: 6px; margin-top: auto; }
+.report-presets button {
+  flex: 1 1 0; min-width: 0; height: 40px; padding: 8px 5px;
+  font-size: 11px; text-align: center; white-space: nowrap;
+}
+.report-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.report-actions a {
+  display: flex; align-items: center; gap: 14px; min-height: 72px; padding: 14px 16px;
+  border: 1px solid var(--border); border-radius: 12px; color: var(--text);
+  background: linear-gradient(180deg, #1a2340, #141c33);
+  transition: border-color .15s ease, transform .15s ease;
+}
+.report-actions a:hover { border-color: #3f5a9e; transform: translateY(-1px); }
+.report-format {
+  flex: 0 0 46px; width: 46px; height: 46px; border-radius: 12px;
+  display: grid; place-items: center; font-size: 11px; font-weight: 800; letter-spacing: .04em;
+}
+.report-format.format-pdf { color: #ff9aa5; background: rgba(255,92,108,.14); border: 1px solid rgba(255,92,108,.3); }
+.report-format.format-csv { color: #9bb7ff; background: rgba(91,140,255,.14); border: 1px solid rgba(91,140,255,.3); }
+.report-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.report-copy strong { font-size: 13px; }
+.report-copy span { color: var(--muted); font-size: 11px; }
+.users-form { display: grid; grid-template-columns: 2fr 1.1fr 1.3fr 1.4fr auto; gap: 10px; align-items: end; }
+.users-form label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 5px; }
 .filters {
   display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end;
   margin: 0 0 14px; padding: 12px 14px;
@@ -134,7 +179,10 @@ pre { background: #0f162b; border: 1px solid var(--border); border-radius: 10px;
 .footer { color: var(--muted); font-size: 12px; margin-top: 28px; }
 @media (max-width: 900px) {
   .grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .observe { grid-template-columns: 1fr; }
+  .observe, .users-form { grid-template-columns: 1fr; }
+  .report-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .report-fields > div:last-child { grid-column: 1 / -1; }
+  .report-actions { grid-template-columns: 1fr; }
   .filters .filter-field, .filters select { width: 100%; }
   .filter-actions { width: 100%; margin-left: 0; }
   .filter-actions button, .filter-actions a { flex: 1; }
@@ -151,6 +199,7 @@ DASHBOARD = Template(
 <style>$css</style>
 </head>
 <body>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div class="topbar">
   <div class="brand">NAB <span>Anomaly Monitor</span></div>
   <div class="user">
@@ -180,6 +229,10 @@ DASHBOARD = Template(
 
   $observe_block
 
+  $reports_block
+
+  $users_block
+
   <div class="section card">
     <h2>Последние алерты <span id="alert-count" class="muted" style="font-size:12px;font-weight:400;">$alert_count</span></h2>
     $alert_filters
@@ -188,15 +241,6 @@ DASHBOARD = Template(
       <tbody id="alert-rows">$alert_rows</tbody>
     </table>
     <div id="pagination">$pagination</div>
-  </div>
-
-  <div class="section card">
-    <h2>Качество детекции <span id="stat-count" class="muted" style="font-size:12px;font-weight:400;">$stat_count</span></h2>
-    <table>
-      <thead><tr><th>Метод</th><th>Ряд</th><th>TP</th><th>FP</th><th>FN</th><th>Recall</th><th>Precision</th><th>FP/24h</th><th>Cost</th></tr></thead>
-      <tbody id="stat-rows">$stat_rows</tbody>
-    </table>
-    <div id="stat-pagination">$stat_pagination</div>
   </div>
 
 </div>
@@ -218,20 +262,12 @@ function refreshChart() {
 function applyDashboard(data) {
   var kpis = document.getElementById('kpis');
   var alerts = document.getElementById('alert-rows');
-  var stats = document.getElementById('stat-rows');
   var alertCount = document.getElementById('alert-count');
-  var statCount = document.getElementById('stat-count');
   var pagination = document.getElementById('pagination');
-  var statPagination = document.getElementById('stat-pagination');
   if (kpis && data.kpis) kpis.innerHTML = data.kpis;
   if (alerts && data.alerts) alerts.innerHTML = data.alerts;
-  if (stats && data.stats) stats.innerHTML = data.stats;
   if (alertCount && data.alert_count) alertCount.textContent = data.alert_count;
-  if (statCount && data.stat_count) statCount.textContent = data.stat_count;
   if (pagination && data.pagination !== undefined) pagination.innerHTML = data.pagination;
-  if (statPagination && data.stat_pagination !== undefined) {
-    statPagination.innerHTML = data.stat_pagination;
-  }
 }
 async function refreshDashboard(showErrors) {
   try {
@@ -259,7 +295,21 @@ function alertsUrlFromForm(form) {
     if (field && field.value && field.value !== 'all') params.set(name, field.value);
   });
   var query = params.toString();
-  return query ? '/?' + query : '/';
+  return withChartParam(query ? '/?' + query : '/');
+}
+function withChartParam(href) {
+  var chartSeries = document.getElementById('series');
+  if (!chartSeries || !chartSeries.value) return href;
+  var url = new URL(href, window.location.origin);
+  url.searchParams.set('chart_series', chartSeries.value);
+  return url.pathname + url.search + url.hash;
+}
+function syncChartParam() {
+  var chartSeries = document.getElementById('series');
+  if (!chartSeries || !chartSeries.value) return;
+  var url = new URL(window.location.href);
+  url.searchParams.set('chart_series', chartSeries.value);
+  history.replaceState({}, '', url.pathname + url.search + url.hash);
 }
 function partialsUrl(href) {
   var query = href.indexOf('?');
@@ -275,7 +325,7 @@ function syncFiltersFromUrl() {
   });
 }
 function syncChartFromUrl() {
-  var series = new URLSearchParams(window.location.search).get('series');
+  var series = new URLSearchParams(window.location.search).get('chart_series');
   var chartSeries = document.getElementById('series');
   if (!series || series === 'all' || !chartSeries) return;
   if (chartSeries.value !== series) {
@@ -284,14 +334,15 @@ function syncChartFromUrl() {
   }
 }
 async function navigateAlerts(href, push) {
+  var target = withChartParam(href);
   try {
-    var response = await fetch(partialsUrl(href), {
+    var response = await fetch(partialsUrl(target), {
       headers: {'Accept': 'application/json'},
       cache: 'no-store'
     });
     if (!response.ok) throw new Error('HTTP ' + response.status);
     applyDashboard(await response.json());
-    if (push) history.pushState({}, '', href);
+    if (push) history.pushState({}, '', target);
     syncFiltersFromUrl();
     syncChartFromUrl();
   } catch (err) {
@@ -306,11 +357,111 @@ function startLiveRefresh() {
     if (!document.hidden) refreshChart();
   }, 30000);
 }
+function reportParams() {
+  var params = new URLSearchParams();
+  ['status', 'alert_type'].forEach(function (name) {
+    var field = document.getElementById('filter-' + (name === 'alert_type' ? 'type' : name));
+    if (field && field.value && field.value !== 'all') params.set(name, field.value);
+  });
+  var reportSeries = document.getElementById('report-series');
+  if (reportSeries && reportSeries.value && reportSeries.value !== 'all') {
+    params.set('series', reportSeries.value);
+  }
+  var from = document.getElementById('report-from');
+  var to = document.getElementById('report-to');
+  if (from && from.value) params.set('date_from', from.value);
+  if (to && to.value) params.set('date_to', to.value);
+  return params;
+}
+function syncReportLinks() {
+  document.querySelectorAll('a[data-report-base]').forEach(function (link) {
+    var query = reportParams().toString();
+    var base = link.getAttribute('data-report-base');
+    link.setAttribute('href', query ? base + '?' + query : base);
+  });
+}
+var toastTimer;
+function showToast(message, kind) {
+  var toast = document.getElementById('toast');
+  if (!toast) return;
+  toast.textContent = message;
+  toast.className = 'toast show' + (kind ? ' toast-' + kind : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () {
+    toast.className = 'toast';
+  }, 5000);
+}
+function reportFilename(url) {
+  var path = url.split('?')[0];
+  return path.substring(path.lastIndexOf('/') + 1) || 'report';
+}
+async function downloadReport(event) {
+  event.preventDefault();
+  var link = event.currentTarget;
+  var url = link.getAttribute('href');
+  link.setAttribute('aria-busy', 'true');
+  try {
+    var response = await fetch(url, {
+      credentials: 'same-origin',
+      cache: 'no-store'
+    });
+    if (!response.ok) {
+      var message = 'Не удалось сформировать отчёт';
+      try {
+        var payload = await response.json();
+        if (payload && payload.detail) message = payload.detail;
+      } catch (err) {}
+      showToast(message, 'error');
+      return;
+    }
+    var blob = await response.blob();
+    var disposition = response.headers.get('Content-Disposition') || '';
+    var match = disposition.match(/filename="([^"]+)"/i);
+    var filename = match ? match[1] : reportFilename(url);
+    var objectUrl = URL.createObjectURL(blob);
+    var anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(objectUrl);
+  } catch (err) {
+    showToast('Ошибка при формировании отчёта', 'error');
+  } finally {
+    link.removeAttribute('aria-busy');
+  }
+}
+function isoDate(value) {
+  var month = String(value.getMonth() + 1).padStart(2, '0');
+  var day = String(value.getDate()).padStart(2, '0');
+  return value.getFullYear() + '-' + month + '-' + day;
+}
+function setReportPreset(days) {
+  var block = document.getElementById('report-block');
+  var from = document.getElementById('report-from');
+  var to = document.getElementById('report-to');
+  if (!block || !from || !to) return;
+  var max = block.getAttribute('data-date-max');
+  if (!max) return;
+  var end = new Date(max + 'T00:00:00');
+  if (isNaN(end.getTime())) return;
+  var start = new Date(end.getTime());
+  start.setDate(end.getDate() - Math.max(0, days - 1));
+  from.value = isoDate(start);
+  to.value = isoDate(end);
+  syncReportLinks();
+}
 document.addEventListener('DOMContentLoaded', function () {
   var sel = document.getElementById('series');
   var button = document.getElementById('refresh-chart');
   var filters = document.getElementById('alert-filters');
-  if (sel) sel.addEventListener('change', refreshChart);
+  if (sel) {
+    sel.addEventListener('change', function () {
+      refreshChart();
+      syncChartParam();
+    });
+  }
   if (button) button.addEventListener('click', refreshChart);
   if (filters) {
     filters.addEventListener('submit', function (event) {
@@ -318,9 +469,39 @@ document.addEventListener('DOMContentLoaded', function () {
       navigateAlerts(alertsUrlFromForm(filters), true);
     });
   }
+  ['report-from', 'report-to', 'report-series'].forEach(function (id) {
+    var field = document.getElementById(id);
+    if (field) field.addEventListener('change', syncReportLinks);
+  });
+  document.querySelectorAll('[data-report-days]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      setReportPreset(parseInt(button.getAttribute('data-report-days'), 10));
+    });
+  });
+  var clearPeriod = document.querySelector('[data-report-clear]');
+  if (clearPeriod) {
+    clearPeriod.addEventListener('click', function () {
+      var from = document.getElementById('report-from');
+      var to = document.getElementById('report-to');
+      if (from) from.value = '';
+      if (to) to.value = '';
+      syncReportLinks();
+    });
+  }
+  syncReportLinks();
+  document.querySelectorAll('a[data-report-base]').forEach(function (link) {
+    link.addEventListener('click', downloadReport);
+  });
+  var filterReset = document.querySelector('.filter-reset');
+  if (filterReset) {
+    filterReset.addEventListener('click', function (event) {
+      event.preventDefault();
+      navigateAlerts(withChartParam(filterReset.getAttribute('href') || '/'), true);
+    });
+  }
   document.addEventListener('click', function (event) {
     var link = event.target && event.target.closest
-      ? event.target.closest('#pagination a, #stat-pagination a')
+      ? event.target.closest('#pagination a')
       : null;
     if (!link) return;
     event.preventDefault();
@@ -333,6 +514,43 @@ document.addEventListener('DOMContentLoaded', function () {
   });
   startLiveRefresh();
 });
+async function createOperator(event) {
+  event.preventDefault();
+  var result = document.getElementById('user-result');
+  var payload = {
+    full_name: document.getElementById('user-full-name').value.trim(),
+    login: document.getElementById('user-login').value.trim(),
+    password: document.getElementById('user-password').value,
+    contact: document.getElementById('user-contact').value.trim()
+  };
+  result.classList.remove('muted');
+  if (!payload.full_name || !payload.login || !payload.password) {
+    result.textContent = 'Заполните имя, логин и пароль.';
+    return;
+  }
+  result.textContent = 'Создание оператора...';
+  try {
+    var response = await fetch('/users', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    var raw = await response.text();
+    var data = null;
+    try { data = JSON.parse(raw); } catch (parseErr) { data = null; }
+    if (!response.ok) {
+      var detail = data && data.detail
+        ? (typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail))
+        : raw;
+      result.textContent = 'Ошибка ' + response.status + ': ' + detail;
+      return;
+    }
+    result.textContent = 'Оператор ' + payload.login + ' создан. Обновляю страницу...';
+    setTimeout(function () { window.location.reload(); }, 700);
+  } catch (err) {
+    result.textContent = 'Ошибка: ' + err;
+  }
+}
 async function sendPoint(event) {
   event.preventDefault();
   var result = document.getElementById('observe-result');
@@ -560,25 +778,6 @@ def _alert_rows(alerts: Sequence[Dict[str, Any]], can_operate: bool) -> str:
     return "".join(rows) or '<tr><td colspan="9" class="muted">Пока нет алертов</td></tr>'
 
 
-def _stat_rows(stats: Sequence[Dict[str, Any]]) -> str:
-    rows = []
-    for s in stats:
-        rows.append(
-            "<tr>"
-            f"<td>{_esc(s.get('method'))}</td>"
-            f"<td>{_esc(s.get('name') or 'aggregate')}</td>"
-            f"<td>{_esc(s.get('tp'))}</td>"
-            f"<td>{_esc(s.get('fp'))}</td>"
-            f"<td>{_esc(s.get('fn'))}</td>"
-            f"<td>{_esc(s.get('recall'))}</td>"
-            f"<td>{_esc(s.get('precision'))}</td>"
-            f"<td>{_esc(s.get('fp_per_24h'))}</td>"
-            f"<td>{_esc(s.get('cost_units'))}</td>"
-            "</tr>"
-        )
-    return "".join(rows) or '<tr><td colspan="9" class="muted">Нет статистики</td></tr>'
-
-
 def alert_range_text(page: int, total: int, page_size: int = ALERT_PAGE_SIZE) -> str:
     if total <= 0:
         return "0 из 0"
@@ -599,27 +798,10 @@ def _alert_filter_params(filters: Dict[str, str]) -> List[tuple[str, str]]:
 def _alerts_url(
     page: int,
     filters: Dict[str, str],
-    quality_page: int = 1,
 ) -> str:
     params = _alert_filter_params(filters)
     if page > 1:
         params.append(("page", str(page)))
-    if quality_page > 1:
-        params.append(("qpage", str(quality_page)))
-    query = urlencode(params)
-    return "/?" + query if query else "/"
-
-
-def _quality_url(
-    page: int,
-    filters: Dict[str, str],
-    alert_page: int = 1,
-) -> str:
-    params = _alert_filter_params(filters)
-    if alert_page > 1:
-        params.append(("page", str(alert_page)))
-    if page > 1:
-        params.append(("qpage", str(page)))
     query = urlencode(params)
     return "/?" + query if query else "/"
 
@@ -653,28 +835,12 @@ def pagination_html(
     total: int,
     filters: Dict[str, str],
     page_size: int = ALERT_PAGE_SIZE,
-    quality_page: int = 1,
 ) -> str:
     return _pagination_block(
         page,
         total,
         page_size,
-        lambda target: _alerts_url(target, filters, quality_page),
-    )
-
-
-def quality_pagination_html(
-    page: int,
-    total: int,
-    filters: Dict[str, str],
-    alert_page: int = 1,
-    page_size: int = QUALITY_PAGE_SIZE,
-) -> str:
-    return _pagination_block(
-        page,
-        total,
-        page_size,
-        lambda target: _quality_url(target, filters, alert_page),
+        lambda target: _alerts_url(target, filters),
     )
 
 
@@ -734,8 +900,112 @@ def alert_rows_html(alerts: Sequence[Dict[str, Any]], can_operate: bool) -> str:
     return _alert_rows(alerts, can_operate)
 
 
-def stat_rows_html(stats: Sequence[Dict[str, Any]]) -> str:
-    return _stat_rows(stats)
+def _reports_block(
+    filters: Dict[str, str],
+    series_names: Sequence[str],
+    date_min: Optional[str] = None,
+    date_max: Optional[str] = None,
+) -> str:
+    selected_series = filters.get("series") or "all"
+    if selected_series != "all" and selected_series not in series_names:
+        selected_series = "all"
+    alert_params = [
+        (key, value)
+        for key, value in _alert_filter_params(filters)
+        if key != "series"
+    ]
+    if selected_series != "all":
+        alert_params.append(("series", selected_series))
+    params = urlencode(alert_params)
+    suffix = "?" + params if params else ""
+    series_selected = " selected" if selected_series == "all" else ""
+    series_options = (
+        f'<option value="all"{series_selected}>Все ряды</option>'
+        + _series_options(series_names, selected_series)
+    )
+    links = [
+        ("/reports/alerts.pdf", "PDF", "Печатная версия", "pdf"),
+        ("/reports/alerts.csv", "CSV", "Сырые данные", "csv"),
+    ]
+    items = []
+    for base, fmt, hint, kind in links:
+        items.append(
+            f'<a class="report-card" data-report-base="{_esc(base)}" '
+            f'href="{_esc(base + suffix)}">'
+            f'<span class="report-format format-{kind}">{fmt}</span>'
+            f'<span class="report-copy"><strong>Алерты</strong>'
+            f'<span>{hint}</span></span></a>'
+        )
+    items_html = "".join(items)
+    min_attr = f' min="{_esc(date_min)}"' if date_min else ""
+    max_attr = f' max="{_esc(date_max)}"' if date_max else ""
+    return (
+        f'<div class="section card" id="report-block" '
+        f'data-date-min="{_esc(date_min)}" data-date-max="{_esc(date_max)}">'
+        '<div class="report-head"><h2>Отчёты</h2>'
+        '<p>Выгрузка алертов за выбранный период</p></div>'
+        '<div class="report-filters">'
+        '<div class="report-fields">'
+        f'<div><label for="report-series">Ряд</label>'
+        f'<select id="report-series">{series_options}</select></div>'
+        f'<div><label for="report-from">Период с</label>'
+        f'<input type="date" id="report-from"{min_attr}{max_attr}></div>'
+        f'<div><label for="report-to">Период по</label>'
+        f'<input type="date" id="report-to"{min_attr}{max_attr}></div>'
+        '<div class="report-quick">'
+        '<span class="report-quick-label">Быстрый выбор</span>'
+        '<div class="report-presets">'
+        '<button type="button" data-report-days="7" title="Относительно последней тревоги">7 дней</button>'
+        '<button type="button" data-report-days="30" title="Относительно последней тревоги">30 дней</button>'
+        '<button type="button" data-report-days="90" title="Относительно последней тревоги">90 дней</button>'
+        '<button type="button" data-report-clear="1" title="Весь период">Всё</button>'
+        "</div></div></div></div>"
+        '<div class="report-actions">'
+        + items_html
+        + "</div></div>"
+    )
+
+
+def _users_block(users: Sequence[Dict[str, Any]]) -> str:
+    role_labels = {"operator": "дежурный", "admin": "администратор"}
+    rows = []
+    for item in users:
+        rows.append(
+            "<tr>"
+            f"<td>{_esc(item.get('engineer_id'))}</td>"
+            f"<td>{_esc(item.get('full_name'))}</td>"
+            f"<td>{_esc(item.get('login'))}</td>"
+            f"<td>{_esc(item.get('contact'))}</td>"
+            f"<td>{_esc(role_labels.get(str(item.get('role')), item.get('role')))}</td>"
+            f"<td>{'да' if item.get('is_active') else 'нет'}</td>"
+            f"<td>{'да' if item.get('is_on_duty') else 'нет'}</td>"
+            f"<td>{_fmt_ts(item.get('created_at'))}</td>"
+            "</tr>"
+        )
+    body = "".join(rows) or (
+        '<tr><td colspan="8" class="muted">Пользователей пока нет</td></tr>'
+    )
+    return (
+        '<div class="section card"><h2>Пользователи</h2>'
+        '<p class="muted" style="font-size:12px;margin-top:0;">'
+        "Новый пользователь создаётся с ролью «дежурный оператор».</p>"
+        '<form class="users-form" onsubmit="createOperator(event)">'
+        '<div><label for="user-full-name">ФИО</label>'
+        '<input id="user-full-name" maxlength="120" autocomplete="off" required></div>'
+        '<div><label for="user-login">Логин</label>'
+        '<input id="user-login" maxlength="32" autocomplete="off" required></div>'
+        '<div><label for="user-password">Пароль</label>'
+        '<input id="user-password" type="password" minlength="8" maxlength="128" '
+        'autocomplete="new-password" required></div>'
+        '<div><label for="user-contact">Контакт</label>'
+        '<input id="user-contact" maxlength="120" placeholder="телефон или email"></div>'
+        '<div><button type="submit">Создать</button></div>'
+        "</form>"
+        '<pre id="user-result" class="muted">Результат появится здесь.</pre>'
+        "<table><thead><tr><th>ID</th><th>ФИО</th><th>Логин</th><th>Контакт</th>"
+        "<th>Роль</th><th>Активен</th><th>На смене</th><th>Создан</th></tr></thead>"
+        f"<tbody>{body}</tbody></table></div>"
+    )
 
 
 def dashboard_html(
@@ -743,7 +1013,6 @@ def dashboard_html(
     series_names: Sequence[str],
     selected: str,
     alerts: Sequence[Dict[str, Any]],
-    stats: Sequence[Dict[str, Any]],
     counts: Dict[str, Any],
     can_observe: bool,
     can_operate: Optional[bool] = None,
@@ -751,14 +1020,15 @@ def dashboard_html(
     page: int = 1,
     total_alerts: Optional[int] = None,
     page_size: int = ALERT_PAGE_SIZE,
-    total_stats: Optional[int] = None,
-    quality_page: int = 1,
-    quality_page_size: int = QUALITY_PAGE_SIZE,
+    users: Optional[Sequence[Dict[str, Any]]] = None,
+    can_manage_users: Optional[bool] = None,
+    date_min: Optional[str] = None,
+    date_max: Optional[str] = None,
 ) -> str:
     filters = filters or {"status": "all", "alert_type": "all", "series": "all"}
     total_alerts = len(alerts) if total_alerts is None else total_alerts
-    total_stats = len(stats) if total_stats is None else total_stats
     can_operate = can_observe if can_operate is None else can_operate
+    can_manage_users = can_observe if can_manage_users is None else can_manage_users
     observe_block = ""
     if can_observe:
         observe_block = (
@@ -773,6 +1043,7 @@ def dashboard_html(
             "</form>"
             '<pre id="observe-result" class="muted">Результат появится здесь.</pre></div>'
         )
+    users_block = _users_block(users or []) if can_manage_users else ""
     return DASHBOARD.substitute(
         css=CSS,
         user_name=_esc(user.get("full_name") or user.get("login")),
@@ -785,17 +1056,12 @@ def dashboard_html(
         series_options=_series_options(series_names, selected),
         chart_src="/chart/" + html.escape(selected, quote=True) + ".png",
         observe_block=observe_block,
+        reports_block=_reports_block(filters, series_names, date_min, date_max),
+        users_block=users_block,
         alert_count=alert_range_text(page, total_alerts, page_size),
         alert_filters=alert_filters_html(filters, series_names),
         alert_rows=_alert_rows(alerts, can_operate),
-        pagination=pagination_html(
-            page, total_alerts, filters, page_size, quality_page=quality_page
-        ),
-        stat_count=alert_range_text(quality_page, total_stats, quality_page_size),
-        stat_pagination=quality_pagination_html(
-            quality_page, total_stats, filters, page, quality_page_size
-        ),
-        stat_rows=_stat_rows(stats),
+        pagination=pagination_html(page, total_alerts, filters, page_size),
     )
 
 

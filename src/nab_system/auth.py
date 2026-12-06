@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import os
+import re
 import secrets
 from typing import Any, Dict, List, Optional
 
@@ -79,7 +80,50 @@ def seed_default_users(conn) -> Dict[str, int]:
     return repo.seed_users(conn, users)
 
 
+def create_operator(
+    conn,
+    full_name: str,
+    login: str,
+    password: str,
+    contact: str = "",
+) -> Dict[str, Any]:
+    """Validate and create a new duty-engineer account with role `operator`."""
+    full_name = (full_name or "").strip()
+    login = (login or "").strip().lower()
+    contact = (contact or "").strip()
+
+    if len(full_name) < 2 or len(full_name) > 120:
+        raise ValueError("Имя оператора должно быть длиной от 2 до 120 символов")
+    if not re.fullmatch(r"[a-z0-9_.-]{3,32}", login):
+        raise ValueError(
+            "Логин: 3–32 символа, только латиница, цифры, точка, дефис и подчёркивание"
+        )
+    if len(password) < 8 or len(password) > 128:
+        raise ValueError("Пароль должен быть длиной от 8 до 128 символов")
+    if len(contact) > 120:
+        raise ValueError("Контакт должен быть не длиннее 120 символов")
+
+    if repo.fetch_user_by_login(conn, login) is not None:
+        raise ValueError("Пользователь с таким логином уже существует")
+    if repo.fetch_user_by_full_name(conn, full_name) is not None:
+        raise ValueError("Пользователь с таким именем уже существует")
+
+    return repo.create_user(
+        conn,
+        {
+            "full_name": full_name,
+            "contact": contact or None,
+            "login": login,
+            "password_hash": hash_password(password),
+            "role": DUTY_ROLE,
+            "is_active": True,
+            "is_on_duty": True,
+        },
+    )
+
+
 def authenticate(conn, login: str, password: str) -> Optional[Dict[str, Any]]:
+    login = (login or "").strip().lower()
     user = repo.fetch_user_by_login(conn, login)
     if not user or not user.get("is_active"):
         return None

@@ -1,0 +1,400 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports"
+              xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+              xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd"
+              name="alerts_report" language="java" pageWidth="842" pageHeight="595"
+              orientation="Landscape" columnWidth="802" leftMargin="20" rightMargin="20"
+              topMargin="20" bottomMargin="20" whenNoDataType="NoDataSection">
+    <property name="net.sf.jasperreports.default.font.name" value="DejaVu Sans"/>
+    <property name="net.sf.jasperreports.default.pdf.font.name" value="DejaVu Sans"/>
+
+    <subDataset name="alerts_by_type">
+        <parameter name="date_from" class="java.lang.String"/>
+        <parameter name="date_to" class="java.lang.String"/>
+        <parameter name="status" class="java.lang.String"/>
+        <parameter name="alert_type" class="java.lang.String"/>
+        <parameter name="series" class="java.lang.String"/>
+        <queryString language="SQL">
+            <![CDATA[
+SELECT a.alert_type AS category, count(*) AS total
+FROM alerts a
+JOIN decisions d ON d.decision_id = a.decision_id
+JOIN observations o ON o.observation_id = d.observation_id
+JOIN time_series ts ON ts.series_id = o.series_id
+WHERE (NULLIF($P{date_from}, '') IS NULL
+       OR o.ts >= NULLIF($P{date_from}, '')::timestamptz)
+  AND (NULLIF($P{date_to}, '') IS NULL
+       OR o.ts < (NULLIF($P{date_to}, '')::date + INTERVAL '1 day'))
+  AND (NULLIF($P{status}, '') IS NULL
+       OR ($P{status} = 'ACTIVE' AND a.status IN ('OPEN', 'ACKNOWLEDGED'))
+       OR a.status = $P{status})
+  AND (NULLIF($P{alert_type}, '') IS NULL OR a.alert_type = $P{alert_type})
+  AND (NULLIF($P{series}, '') IS NULL OR ts.name = $P{series})
+GROUP BY a.alert_type
+ORDER BY a.alert_type
+            ]]>
+        </queryString>
+        <field name="category" class="java.lang.String"/>
+        <field name="total" class="java.lang.Integer"/>
+    </subDataset>
+
+    <subDataset name="alerts_by_status">
+        <parameter name="date_from" class="java.lang.String"/>
+        <parameter name="date_to" class="java.lang.String"/>
+        <parameter name="status" class="java.lang.String"/>
+        <parameter name="alert_type" class="java.lang.String"/>
+        <parameter name="series" class="java.lang.String"/>
+        <queryString language="SQL">
+            <![CDATA[
+SELECT a.status AS category, count(*) AS total
+FROM alerts a
+JOIN decisions d ON d.decision_id = a.decision_id
+JOIN observations o ON o.observation_id = d.observation_id
+JOIN time_series ts ON ts.series_id = o.series_id
+WHERE (NULLIF($P{date_from}, '') IS NULL
+       OR o.ts >= NULLIF($P{date_from}, '')::timestamptz)
+  AND (NULLIF($P{date_to}, '') IS NULL
+       OR o.ts < (NULLIF($P{date_to}, '')::date + INTERVAL '1 day'))
+  AND (NULLIF($P{status}, '') IS NULL
+       OR ($P{status} = 'ACTIVE' AND a.status IN ('OPEN', 'ACKNOWLEDGED'))
+       OR a.status = $P{status})
+  AND (NULLIF($P{alert_type}, '') IS NULL OR a.alert_type = $P{alert_type})
+  AND (NULLIF($P{series}, '') IS NULL OR ts.name = $P{series})
+GROUP BY a.status
+ORDER BY a.status
+            ]]>
+        </queryString>
+        <field name="category" class="java.lang.String"/>
+        <field name="total" class="java.lang.Integer"/>
+    </subDataset>
+
+    <parameter name="date_from" class="java.lang.String" isForPrompting="false"/>
+    <parameter name="date_to" class="java.lang.String" isForPrompting="false"/>
+    <parameter name="status" class="java.lang.String" isForPrompting="false"/>
+    <parameter name="alert_type" class="java.lang.String" isForPrompting="false"/>
+    <parameter name="series" class="java.lang.String" isForPrompting="false"/>
+    <parameter name="period_label" class="java.lang.String" isForPrompting="false"/>
+
+    <queryString language="SQL">
+        <![CDATA[
+SELECT o.ts AS alert_ts,
+       ts.name AS series_name,
+       a.alert_type AS alert_type,
+       a.status AS status,
+       COALESCE(a.deviation_kind, '') AS deviation_kind,
+       d.evidence AS evidence,
+       CASE WHEN c.is_real_fault IS TRUE THEN 'подтверждён'
+            WHEN c.is_real_fault IS FALSE THEN 'ложная тревога'
+            ELSE 'не проверен' END AS verdict,
+       COALESCE(c.comment, '') AS comment
+FROM alerts a
+JOIN decisions d ON d.decision_id = a.decision_id
+JOIN observations o ON o.observation_id = d.observation_id
+JOIN time_series ts ON ts.series_id = o.series_id
+LEFT JOIN check_results c ON c.alert_id = a.alert_id
+WHERE (NULLIF($P{date_from}, '') IS NULL
+       OR o.ts >= NULLIF($P{date_from}, '')::timestamptz)
+  AND (NULLIF($P{date_to}, '') IS NULL
+       OR o.ts < (NULLIF($P{date_to}, '')::date + INTERVAL '1 day'))
+  AND (NULLIF($P{status}, '') IS NULL
+       OR ($P{status} = 'ACTIVE' AND a.status IN ('OPEN', 'ACKNOWLEDGED'))
+       OR a.status = $P{status})
+  AND (NULLIF($P{alert_type}, '') IS NULL OR a.alert_type = $P{alert_type})
+  AND (NULLIF($P{series}, '') IS NULL OR ts.name = $P{series})
+ORDER BY o.ts DESC
+        ]]>
+    </queryString>
+
+    <field name="alert_ts" class="java.sql.Timestamp"/>
+    <field name="series_name" class="java.lang.String"/>
+    <field name="alert_type" class="java.lang.String"/>
+    <field name="status" class="java.lang.String"/>
+    <field name="deviation_kind" class="java.lang.String"/>
+    <field name="evidence" class="java.lang.Double"/>
+    <field name="verdict" class="java.lang.String"/>
+    <field name="comment" class="java.lang.String"/>
+
+    <title>
+        <band height="260">
+            <textField>
+                <reportElement x="0" y="0" width="802" height="28" forecolor="#1f2937"/>
+                <textElement>
+                    <font fontName="DejaVu Sans" size="18" isBold="true"/>
+                </textElement>
+                <textFieldExpression><![CDATA["Отчёт по тревогам"]]></textFieldExpression>
+            </textField>
+            <textField>
+                <reportElement x="0" y="28" width="802" height="18" forecolor="#4b5563"/>
+                <textElement>
+                    <font fontName="DejaVu Sans" size="9"/>
+                </textElement>
+                <textFieldExpression><![CDATA[$P{period_label}]]></textFieldExpression>
+            </textField>
+
+            <barChart>
+                <chart evaluationTime="Report">
+                    <reportElement x="0" y="56" width="390" height="190"/>
+                    <chartTitle>
+                        <font fontName="DejaVu Sans" size="10" isBold="true"/>
+                        <titleExpression><![CDATA["Тревоги по типу"]]></titleExpression>
+                    </chartTitle>
+                </chart>
+                <categoryDataset>
+                    <dataset>
+                        <datasetRun subDataset="alerts_by_type">
+                            <parametersMapExpression><![CDATA[$P{REPORT_PARAMETERS_MAP}]]></parametersMapExpression>
+                            <connectionExpression><![CDATA[$P{REPORT_CONNECTION}]]></connectionExpression>
+                        </datasetRun>
+                    </dataset>
+                    <categorySeries>
+                        <seriesExpression><![CDATA["Количество"]]></seriesExpression>
+                        <categoryExpression><![CDATA[$F{category}]]></categoryExpression>
+                        <valueExpression><![CDATA[$F{total}]]></valueExpression>
+                    </categorySeries>
+                </categoryDataset>
+                <barPlot>
+                    <plot/>
+                    <itemLabel/>
+                    <categoryAxisFormat>
+                        <axisFormat labelColor="#374151" tickLabelColor="#374151"/>
+                    </categoryAxisFormat>
+                    <valueAxisFormat>
+                        <axisFormat labelColor="#374151" tickLabelColor="#374151"/>
+                    </valueAxisFormat>
+                </barPlot>
+            </barChart>
+
+            <barChart>
+                <chart evaluationTime="Report">
+                    <reportElement x="412" y="56" width="390" height="190"/>
+                    <chartTitle>
+                        <font fontName="DejaVu Sans" size="10" isBold="true"/>
+                        <titleExpression><![CDATA["Тревоги по статусу"]]></titleExpression>
+                    </chartTitle>
+                </chart>
+                <categoryDataset>
+                    <dataset>
+                        <datasetRun subDataset="alerts_by_status">
+                            <parametersMapExpression><![CDATA[$P{REPORT_PARAMETERS_MAP}]]></parametersMapExpression>
+                            <connectionExpression><![CDATA[$P{REPORT_CONNECTION}]]></connectionExpression>
+                        </datasetRun>
+                    </dataset>
+                    <categorySeries>
+                        <seriesExpression><![CDATA["Количество"]]></seriesExpression>
+                        <categoryExpression><![CDATA[$F{category}]]></categoryExpression>
+                        <valueExpression><![CDATA[$F{total}]]></valueExpression>
+                    </categorySeries>
+                </categoryDataset>
+                <barPlot>
+                    <plot/>
+                    <itemLabel/>
+                    <categoryAxisFormat>
+                        <axisFormat labelColor="#374151" tickLabelColor="#374151"/>
+                    </categoryAxisFormat>
+                    <valueAxisFormat>
+                        <axisFormat labelColor="#374151" tickLabelColor="#374151"/>
+                    </valueAxisFormat>
+                </barPlot>
+            </barChart>
+        </band>
+    </title>
+
+    <columnHeader>
+        <band height="22">
+            <staticText>
+                <reportElement x="0" y="0" width="90" height="22" backcolor="#1f3a6e" forecolor="#ffffff" mode="Opaque"/>
+                <box><pen lineWidth="0.5" lineColor="#d1d5db"/></box>
+                <textElement textAlignment="Left" verticalAlignment="Middle">
+                    <font fontName="DejaVu Sans" size="8" isBold="true"/>
+                </textElement>
+                <text><![CDATA[Время]]></text>
+            </staticText>
+            <staticText>
+                <reportElement x="90" y="0" width="150" height="22" backcolor="#1f3a6e" forecolor="#ffffff" mode="Opaque"/>
+                <box><pen lineWidth="0.5" lineColor="#d1d5db"/></box>
+                <textElement textAlignment="Left" verticalAlignment="Middle">
+                    <font fontName="DejaVu Sans" size="8" isBold="true"/>
+                </textElement>
+                <text><![CDATA[Ряд]]></text>
+            </staticText>
+            <staticText>
+                <reportElement x="240" y="0" width="70" height="22" backcolor="#1f3a6e" forecolor="#ffffff" mode="Opaque"/>
+                <box><pen lineWidth="0.5" lineColor="#d1d5db"/></box>
+                <textElement textAlignment="Left" verticalAlignment="Middle">
+                    <font fontName="DejaVu Sans" size="8" isBold="true"/>
+                </textElement>
+                <text><![CDATA[Тип]]></text>
+            </staticText>
+            <staticText>
+                <reportElement x="310" y="0" width="90" height="22" backcolor="#1f3a6e" forecolor="#ffffff" mode="Opaque"/>
+                <box><pen lineWidth="0.5" lineColor="#d1d5db"/></box>
+                <textElement textAlignment="Left" verticalAlignment="Middle">
+                    <font fontName="DejaVu Sans" size="8" isBold="true"/>
+                </textElement>
+                <text><![CDATA[Статус]]></text>
+            </staticText>
+            <staticText>
+                <reportElement x="400" y="0" width="90" height="22" backcolor="#1f3a6e" forecolor="#ffffff" mode="Opaque"/>
+                <box><pen lineWidth="0.5" lineColor="#d1d5db"/></box>
+                <textElement textAlignment="Left" verticalAlignment="Middle">
+                    <font fontName="DejaVu Sans" size="8" isBold="true"/>
+                </textElement>
+                <text><![CDATA[Характер]]></text>
+            </staticText>
+            <staticText>
+                <reportElement x="490" y="0" width="70" height="22" backcolor="#1f3a6e" forecolor="#ffffff" mode="Opaque"/>
+                <box><pen lineWidth="0.5" lineColor="#d1d5db"/></box>
+                <textElement textAlignment="Left" verticalAlignment="Middle">
+                    <font fontName="DejaVu Sans" size="8" isBold="true"/>
+                </textElement>
+                <text><![CDATA[Evidence]]></text>
+            </staticText>
+            <staticText>
+                <reportElement x="560" y="0" width="100" height="22" backcolor="#1f3a6e" forecolor="#ffffff" mode="Opaque"/>
+                <box><pen lineWidth="0.5" lineColor="#d1d5db"/></box>
+                <textElement textAlignment="Left" verticalAlignment="Middle">
+                    <font fontName="DejaVu Sans" size="8" isBold="true"/>
+                </textElement>
+                <text><![CDATA[Проверка]]></text>
+            </staticText>
+            <staticText>
+                <reportElement x="660" y="0" width="142" height="22" backcolor="#1f3a6e" forecolor="#ffffff" mode="Opaque"/>
+                <box><pen lineWidth="0.5" lineColor="#d1d5db"/></box>
+                <textElement textAlignment="Left" verticalAlignment="Middle">
+                    <font fontName="DejaVu Sans" size="8" isBold="true"/>
+                </textElement>
+                <text><![CDATA[Комментарий]]></text>
+            </staticText>
+        </band>
+    </columnHeader>
+
+    <detail>
+        <band height="18">
+            <textField isBlankWhenNull="true">
+                <reportElement x="0" y="0" width="90" height="18"/>
+                <box leftPadding="3" rightPadding="3" topPadding="2" bottomPadding="2">
+                    <pen lineWidth="0.5" lineColor="#e5e7eb"/>
+                </box>
+                <textElement verticalAlignment="Middle">
+                    <font fontName="DejaVu Sans" size="7"/>
+                </textElement>
+                <textFieldExpression><![CDATA[new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").format($F{alert_ts})]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true">
+                <reportElement x="90" y="0" width="150" height="18"/>
+                <box leftPadding="3" rightPadding="3" topPadding="2" bottomPadding="2">
+                    <pen lineWidth="0.5" lineColor="#e5e7eb"/>
+                </box>
+                <textElement verticalAlignment="Middle">
+                    <font fontName="DejaVu Sans" size="7"/>
+                </textElement>
+                <textFieldExpression><![CDATA[$F{series_name}]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true">
+                <reportElement x="240" y="0" width="70" height="18"/>
+                <box leftPadding="3" rightPadding="3" topPadding="2" bottomPadding="2">
+                    <pen lineWidth="0.5" lineColor="#e5e7eb"/>
+                </box>
+                <textElement verticalAlignment="Middle">
+                    <font fontName="DejaVu Sans" size="7"/>
+                </textElement>
+                <textFieldExpression><![CDATA[$F{alert_type}]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true">
+                <reportElement x="310" y="0" width="90" height="18"/>
+                <box leftPadding="3" rightPadding="3" topPadding="2" bottomPadding="2">
+                    <pen lineWidth="0.5" lineColor="#e5e7eb"/>
+                </box>
+                <textElement verticalAlignment="Middle">
+                    <font fontName="DejaVu Sans" size="7"/>
+                </textElement>
+                <textFieldExpression><![CDATA[$F{status}]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true">
+                <reportElement x="400" y="0" width="90" height="18"/>
+                <box leftPadding="3" rightPadding="3" topPadding="2" bottomPadding="2">
+                    <pen lineWidth="0.5" lineColor="#e5e7eb"/>
+                </box>
+                <textElement verticalAlignment="Middle">
+                    <font fontName="DejaVu Sans" size="7"/>
+                </textElement>
+                <textFieldExpression><![CDATA[$F{deviation_kind}]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true">
+                <reportElement x="490" y="0" width="70" height="18"/>
+                <box leftPadding="3" rightPadding="3" topPadding="2" bottomPadding="2">
+                    <pen lineWidth="0.5" lineColor="#e5e7eb"/>
+                </box>
+                <textElement verticalAlignment="Middle">
+                    <font fontName="DejaVu Sans" size="7"/>
+                </textElement>
+                <textFieldExpression><![CDATA[$F{evidence} == null ? "" : new java.text.DecimalFormat("0.00").format($F{evidence})]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true">
+                <reportElement x="560" y="0" width="100" height="18"/>
+                <box leftPadding="3" rightPadding="3" topPadding="2" bottomPadding="2">
+                    <pen lineWidth="0.5" lineColor="#e5e7eb"/>
+                </box>
+                <textElement verticalAlignment="Middle">
+                    <font fontName="DejaVu Sans" size="7"/>
+                </textElement>
+                <textFieldExpression><![CDATA[$F{verdict}]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true">
+                <reportElement x="660" y="0" width="142" height="18"/>
+                <box leftPadding="3" rightPadding="3" topPadding="2" bottomPadding="2">
+                    <pen lineWidth="0.5" lineColor="#e5e7eb"/>
+                </box>
+                <textElement verticalAlignment="Middle">
+                    <font fontName="DejaVu Sans" size="7"/>
+                </textElement>
+                <textFieldExpression><![CDATA[$F{comment}]]></textFieldExpression>
+            </textField>
+        </band>
+    </detail>
+
+    <pageFooter>
+        <band height="20">
+            <staticText>
+                <reportElement x="0" y="0" width="54" height="18" forecolor="#6b7280"/>
+                <textElement>
+                    <font fontName="DejaVu Sans" size="8"/>
+                </textElement>
+                <text><![CDATA[Страница ]]></text>
+            </staticText>
+            <textField>
+                <reportElement x="54" y="0" width="20" height="18" forecolor="#6b7280"/>
+                <textElement>
+                    <font fontName="DejaVu Sans" size="8"/>
+                </textElement>
+                <textFieldExpression><![CDATA[$V{PAGE_NUMBER}]]></textFieldExpression>
+            </textField>
+            <textField evaluationTime="Report">
+                <reportElement x="74" y="0" width="100" height="18" forecolor="#6b7280"/>
+                <textElement>
+                    <font fontName="DejaVu Sans" size="8"/>
+                </textElement>
+                <textFieldExpression><![CDATA[" из " + $V{PAGE_NUMBER}]]></textFieldExpression>
+            </textField>
+            <textField pattern="">
+                <reportElement x="602" y="0" width="200" height="18" forecolor="#6b7280"/>
+                <textElement textAlignment="Right">
+                    <font fontName="DejaVu Sans" size="8"/>
+                </textElement>
+                <textFieldExpression><![CDATA[new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").format(new java.util.Date())]]></textFieldExpression>
+            </textField>
+        </band>
+    </pageFooter>
+
+    <noData>
+        <band height="40">
+            <staticText>
+                <reportElement x="0" y="8" width="802" height="24" forecolor="#6b7280"/>
+                <textElement textAlignment="Center" verticalAlignment="Middle">
+                    <font fontName="DejaVu Sans" size="11"/>
+                </textElement>
+                <text><![CDATA[За выбранный период тревог нет]]></text>
+            </staticText>
+        </band>
+    </noData>
+</jasperReport>
