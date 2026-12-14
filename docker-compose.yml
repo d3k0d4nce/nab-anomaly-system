@@ -33,6 +33,7 @@ services:
       NAB_ADMIN_LOGIN: "${NAB_ADMIN_LOGIN:-admin}"
       NAB_ADMIN_PASSWORD: "${NAB_ADMIN_PASSWORD:-demo-admin}"
       NAB_RUN_PIPELINE: ${NAB_RUN_PIPELINE:-auto}
+      NAB_METRICS_TOKEN: "${NAB_METRICS_TOKEN:-}"
     volumes:
       - nab_data:/app/data
       - nab_artifacts:/app/artifacts
@@ -52,6 +53,33 @@ services:
       timeout: 5s
       retries: 30
       start_period: 30s
+
+  stream:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    entrypoint: ["python", "-m", "backend.cli", "stream"]
+    environment:
+      PGHOST: db
+      PGPORT: 5432
+      PGDATABASE: ${PGDATABASE:-nab_anomaly}
+      PGUSER: ${PGUSER:-nab}
+      PGPASSWORD: ${PGPASSWORD:-nab}
+      NAB_STREAM_INTERVAL: "${NAB_STREAM_INTERVAL:-1.0}"
+      NAB_STREAM_DROP_PROB: "${NAB_STREAM_DROP_PROB:-0}"
+      NAB_STREAM_SERIES: "${NAB_STREAM_SERIES:-}"
+    volumes:
+      - nab_artifacts:/app/artifacts
+      - nab_logs:/app/logs
+    stop_grace_period: 20s
+    healthcheck:
+      test: ["CMD", "python", "-m", "backend.cli", "stream-health", "--max-age", "60"]
+      interval: 15s
+      timeout: 10s
+      retries: 4
+      start_period: 90s
 
   nginx:
     image: nginx:1.27-alpine

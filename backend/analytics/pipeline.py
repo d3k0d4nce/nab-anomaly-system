@@ -11,10 +11,12 @@ import numpy as np
 import pandas as pd
 
 from ..core import security as auth
+from ..core import versioning
 from ..infrastructure import repository as repo
 from .actions import ActionEngine, DecisionRecord
 from .audit import run_audit
 from .baseline import RollingZBaseline
+from .drift import build_reference
 from ..core.config import all_series_entries, load_config
 from .data_loader import build_series_frame, ensure_nab, load_labels
 from ..core.db import apply_schema, connect, reset_schema
@@ -132,10 +134,12 @@ def fit_and_evaluate(
     labels: np.ndarray,
     windows: Sequence[Tuple[pd.Timestamp, pd.Timestamp, Optional[pd.Timestamp], bool]],
     logger: logging.Logger,
+    model_version: str = "v1",
 ) -> Dict[str, Any]:
     series = frame["value"]
     criticality = int(entry.get("criticality", 3))
     detector = AnomalyDetector(cfg).fit(series, step, labels, ranges, criticality)
+    detector.params.version = model_version
     score_frame, per_row_ms = score_with_timing(detector, series, step)
     combined_engine = run_engine(score_frame, detector.params, cfg["actions"], per_row_ms)
 
@@ -340,6 +344,114 @@ def persist_series(
     return series_id
 
 
+def reference_mask(
+    cfg: Dict[str, Any],
+    detector: AnomalyDetector,
+    frame: pd.DataFrame,
+    labels: np.ndarray,
+    ranges: Dict[str, Tuple[int, int]],
+) -> np.ndarray:
+    """Normal, observed train points after the detector warm-up.
+
+    The same slice the tail model was fitted on, so the drift reference
+    describes exactly the behaviour the model considers normal.
+    """
+    train_lo, train_hi = ranges["train"]
+    warmup = min(
+        train_hi - train_lo - 1,
+        max(int(cfg["detection"].get("min_history", 576)), 2 * int(detector.ctx.period)),
+    )
+    mask = np.zeros(len(frame), dtype=bool)
+    mask[train_lo:train_hi] = labels[train_lo:train_hi] == 0
+    mask[:warmup] = False
+    # Long gaps stay NaN after regularisation; their features are zero-filled,
+    # so evidence there would describe "no data", not normal behaviour.
+    mask &= np.isfinite(frame["value"].to_numpy(dtype=float))
+    if "is_imputed" in frame:
+        mask &= ~frame["is_imputed"].to_numpy(dtype=bool)
+    return mask
+
+
+def drift_references(
+    cfg: Dict[str, Any],
+    out: Dict[str, Any],
+    frame: pd.DataFrame,
+    labels: np.ndarray,
+    ranges: Dict[str, Tuple[int, int]],
+) -> Dict[str, Dict[str, Any]]:
+    values = frame["value"].to_numpy(dtype=float)
+    # Data drift is measured against what the model was trained on; score
+    # drift against held-out validation, because in-sample evidence of the
+    # train slice is calibrated by construction and looks "too good".
+    train_mask = reference_mask(cfg, out["detector"], frame, labels, ranges)
+    val_lo, val_hi = ranges["validation"]
+    val_mask = np.zeros(len(frame), dtype=bool)
+    val_mask[val_lo:val_hi] = labels[val_lo:val_hi] == 0
+    val_mask &= np.isfinite(values)
+    if "is_imputed" in frame:
+        val_mask &= ~frame["is_imputed"].to_numpy(dtype=bool)
+    refs = {
+        "value": build_reference(values[train_mask]),
+        "evidence": build_reference(out["score_frame"]["evidence"].to_numpy(dtype=float)[val_mask]),
+    }
+    return {signal: ref for signal, ref in refs.items() if ref is not None}
+
+
+def register_model_version(
+    cfg: Dict[str, Any],
+    data_manifest: Dict[str, Any],
+    model_version: str,
+    code: str,
+    series_manifest: Dict[str, Dict[str, Any]],
+    references: Dict[str, Dict[str, Dict[str, Any]]],
+    metrics: Dict[str, Any],
+    logger: logging.Logger,
+) -> None:
+    aggregate_metrics = {
+        "pilot": metrics.get("pilot_aggregate_combined", {}),
+        "baseline": metrics.get("pilot_aggregate_baseline", {}),
+        "stress": metrics.get("stress_aggregate_combined", {}),
+    }
+    manifest = {
+        "model_version": model_version,
+        "data_version": data_manifest["data_version"],
+        "code_version": code,
+        "trained_at": datetime.now().isoformat(timespec="seconds"),
+        "config": versioning.model_config_snapshot(cfg),
+        "series": series_manifest,
+        "metrics": aggregate_metrics,
+    }
+    versioning.write_manifest(cfg, model_version, manifest)
+    with connect(cfg) as conn:
+        repo.upsert_data_version(conn, data_manifest)
+        repo.upsert_model_version(
+            conn,
+            {
+                "model_version": model_version,
+                "data_version": data_manifest["data_version"],
+                "code_version": code,
+                "config": manifest["config"],
+                "metrics": aggregate_metrics,
+                "artifacts_dir": str(versioning.version_dir(cfg, model_version)),
+            },
+        )
+        # Replace, not merge: a series whose reference can no longer be built
+        # must not keep a stale one from an earlier run of the same version.
+        repo.delete_drift_references(conn, model_version)
+        for name, refs in references.items():
+            for signal, ref in refs.items():
+                repo.upsert_drift_reference(conn, model_version, name, signal, ref)
+        repo.set_active_model(conn, model_version)
+        repo.insert_log(
+            conn,
+            None,
+            None,
+            "MODEL",
+            f"обучена и активирована {model_version} на {data_manifest['data_version']} ({code})",
+        )
+    logger.info("registered %s on %s", model_version, data_manifest["data_version"])
+
+
 def populate_check_results(cfg: Dict[str, Any]) -> int:
     """Simulate first-line engineer checks for the generated alerts."""
     with connect(cfg) as conn:
@@ -408,6 +520,9 @@ def run_pipeline(
     combined_labels, raw_labels = load_labels(cfg["paths"]["nab_raw"])
     if reset_db:
         reset_schema(cfg)
+        # Live points were wiped with the observations: restart the replay.
+        with connect(cfg) as conn:
+            repo.reset_stream_state(conn)
     else:
         apply_schema(cfg)
 
@@ -416,6 +531,13 @@ def run_pipeline(
     if only:
         wanted = set(only)
         entries = [e for e in entries if e["name"] in wanted]
+
+    data_manifest = versioning.build_data_manifest(cfg, entries)
+    code = versioning.code_version()
+    model_version = versioning.model_version_id(data_manifest["data_version"], cfg, code)
+    logger.info("data %s, code %s -> %s", data_manifest["data_version"], code, model_version)
+    series_manifest: Dict[str, Dict[str, Any]] = {}
+    references: Dict[str, Dict[str, Dict[str, Any]]] = {}
 
     results: List[Dict[str, Any]] = []
     stress_results: List[Dict[str, Any]] = []
@@ -434,8 +556,20 @@ def run_pipeline(
             is_test = frame.index[test_lo] <= reference <= frame.index[test_hi - 1]
             windows.append((start_ts, end_ts, onset, is_test))
 
-        out = fit_and_evaluate(cfg, entry, frame, step, ranges, labels, windows, logger)
+        out = fit_and_evaluate(
+            cfg, entry, frame, step, ranges, labels, windows, logger, model_version=model_version
+        )
         persist_series(cfg, entry, frame, step, ranges, windows, out, logger)
+        references[entry["name"]] = drift_references(cfg, out, frame, labels, ranges)
+        series_manifest[entry["name"]] = {
+            **versioning.archive_detector(cfg, model_version, out["detector_path"]),
+            "group": "pilot" if entry["name"] in benchmark_names else "stress",
+            "params": out["detector"].params.as_db_dict(),
+            "metrics": {
+                k: out["combined_result"].get(k)
+                for k in ("recall", "precision", "f1", "fp_per_24h", "cost_units")
+            },
+        }
 
         processed = frame.copy()
         processed["evidence"] = out["score_frame"]["evidence"].values
@@ -482,6 +616,9 @@ def run_pipeline(
 
     metrics = {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "data_version": data_manifest["data_version"],
+        "model_version": model_version,
+        "code_version": code,
         "split": cfg["split"],
         "thresholds": cfg["detection"]["risk_thresholds"],
         "pilot": results,
@@ -521,6 +658,9 @@ def run_pipeline(
                     "cost_units": agg["cost_units"],
                 },
             )
+    register_model_version(
+        cfg, data_manifest, model_version, code, series_manifest, references, to_py(metrics), logger
+    )
     logger.info("pilot combined: %s", aggregate_combined)
     logger.info("pilot baseline: %s", aggregate_baseline)
     return metrics

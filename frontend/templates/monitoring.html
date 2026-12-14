@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NAB — мониторинг</title>
+<link rel="stylesheet" href="/static/css/dashboard.css">
+</head>
+<body>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div class="topbar">
+  <div class="brand">NAB <span>Anomaly Monitor</span></div>
+  <nav class="nav">
+    <a href="/">Алерты</a>
+    <a href="/monitoring" class="active">Мониторинг</a>
+  </nav>
+  <div class="user">
+    <span id="overall-status">$status_pill</span>
+    <span>$user_name</span>
+    <span class="badge">$role</span>
+    <a class="ghost" href="/logout">Выйти</a>
+  </div>
+</div>
+<div class="wrap">
+  <div class="muted scope-note" id="scope-text">$scope_text</div>
+  <div class="grid grid-3" id="tiles">
+    $tiles
+  </div>
+
+  <div class="section card">
+    <div class="toolbar">
+      <h2 style="margin:0">Ряды</h2>
+      <span class="muted" style="font-size:12px;">окно: последние $window_days сут. данных каждого ряда · пороги warn/alert: $thresholds</span>
+      <div style="flex:1"></div>
+      <span id="monitor-updated" class="muted" style="font-size:12px;"></span>
+      <span id="stream-controls">$stream_controls</span>
+      <a class="ghost btn-link" href="/monitoring/summary" target="_blank">JSON</a>
+      <a class="ghost btn-link" href="/metrics" target="_blank">/metrics</a>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead><tr>
+          <th>Ряд / модель</th><th>Режим</th><th>Свежесть</th><th>Решение p95, мс</th>
+          <th>Сквозная p95, мс</th><th>Пропуски</th><th>Тревоги</th>
+          <th>PSI value / evidence</th><th>Статус</th>
+        </tr></thead>
+        <tbody id="series-rows">$series_rows</tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="section card">
+    <div class="toolbar">
+      <h2 style="margin:0">Тренды</h2>
+      <span class="muted" style="font-size:12px;">снимки мониторинга за последний час (пунктир — пороги warn/alert)</span>
+    </div>
+    <img id="monitor-chart" class="chart" src="/monitoring/chart.png" alt="тренды мониторинга">
+  </div>
+
+  <div class="section card">
+    <h2>Версии модели</h2>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Модель</th><th>Данные</th><th>Код</th><th>Обучена</th><th>F1 пилота</th><th>Статус</th><th>Действие</th></tr></thead>
+        <tbody id="versions">$versions</tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="section card">
+    <h2>Журнал эксплуатации</h2>
+    <table>
+      <thead><tr><th>Время</th><th>Тип</th><th>Событие</th></tr></thead>
+      <tbody id="events">$events</tbody>
+    </table>
+  </div>
+</div>
+<script src="/static/js/monitoring.js" defer></script>
+</body>
+</html>

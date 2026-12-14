@@ -114,6 +114,14 @@ def apply_schema(cfg: Dict[str, Any]) -> None:
                 "FOREIGN KEY (engineer_id) REFERENCES duty_engineers(engineer_id) "
                 "ON DELETE SET NULL"
             )
+            # Databases created before stage 4 do not accept streamed points.
+            cur.execute(
+                "ALTER TABLE observations DROP CONSTRAINT IF EXISTS observations_split_check"
+            )
+            cur.execute(
+                "ALTER TABLE observations ADD CONSTRAINT observations_split_check "
+                "CHECK (split IN ('train', 'validation', 'test', 'live', 'unknown'))"
+            )
 
 
 def reset_schema(cfg: Dict[str, Any]) -> None:

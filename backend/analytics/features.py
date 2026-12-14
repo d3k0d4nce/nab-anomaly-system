@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
-from typing import Dict, List, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 import warnings
 
@@ -114,15 +115,26 @@ def build_features(series: pd.Series, step_seconds: int, ctx: FeatureContext) ->
     return frame.replace([np.inf, -np.inf], np.nan).fillna(0.0)
 
 
+# Same limit as data_loader.regularize: short gaps are interpolated in batch.
+MAX_INTERP_STEPS = 6
+
+
 class OnlineFeatureState:
     """Causal incremental feature extractor used by the streaming service."""
 
-    def __init__(self, ctx: FeatureContext):
+    def __init__(self, ctx: FeatureContext, keep: int = 0):
         self.ctx = ctx
         self.values: List[float] = []
         self.timestamps: List[pd.Timestamp] = []
+        # A long-running stream must not grow without bound. Features look
+        # back at most seasonal_days periods (+2 slots); history is trimmed in
+        # whole periods so the slot index `i % period` keeps its phase.
+        self.keep = max(int(keep), (ctx.seasonal_days + 2) * ctx.period)
 
     def update(self, ts: pd.Timestamp, value: float) -> Dict[str, float]:
+        if len(self.values) >= self.keep + self.ctx.period:
+            del self.values[: self.ctx.period]
+            del self.timestamps[: self.ctx.period]
         self.timestamps.append(pd.Timestamp(ts))
         self.values.append(float(value))
         i = len(self.values) - 1
@@ -177,3 +189,44 @@ class OnlineFeatureState:
             "z_seas": float(np.clip(z_seas, -1e6, 1e6)),
             "z_level": float(np.clip(z_level, -1e6, 1e6)),
         }
+
+
+def fill_missing_steps(
+    state: OnlineFeatureState,
+    ts: pd.Timestamp,
+    value: float,
+    step_seconds: int,
+    max_interp: int = MAX_INTERP_STEPS,
+) -> Dict[str, Any]:
+    """Feed imputed points for the slots missing before `ts`.
+
+    Online features index the season by position, so a dropped point would
+    shift every later point to the wrong time-of-day slot. Short gaps are
+    interpolated linearly (as in batch), long ones are filled with the value
+    one period earlier. Very long gaps are shortened by whole periods: the
+    phase is what matters, not the length.
+    """
+    result: Dict[str, Any] = {"gap_steps": 0, "filled_steps": 0, "fill_method": None}
+    timestamps: Optional[List[pd.Timestamp]] = getattr(state, "timestamps", None)
+    if not timestamps:
+        return result
+    last_ts = timestamps[-1]
+    gap = int(round((pd.Timestamp(ts) - last_ts).total_seconds() / step_seconds)) - 1
+    if gap <= 0:
+        return result
+    period = state.ctx.period
+    max_fill = (state.ctx.seasonal_days + 1) * period
+    n_fill = gap if gap <= max_fill else gap - period * math.ceil((gap - max_fill) / period)
+    method = "linear" if gap <= max_interp else "seasonal"
+    last_value = state.values[-1]
+    for k in range(1, n_fill + 1):
+        fill_ts = pd.Timestamp(ts) - pd.Timedelta(seconds=step_seconds * (n_fill - k + 1))
+        if method == "linear":
+            fill_value = last_value + (float(value) - last_value) * k / (gap + 1)
+        elif len(state.values) >= period:
+            fill_value = state.values[-period]
+        else:
+            fill_value = last_value
+        state.update(fill_ts, fill_value)
+    result.update({"gap_steps": gap, "filled_steps": n_fill, "fill_method": method})
+    return result

@@ -9,11 +9,11 @@ from starlette.middleware.sessions import SessionMiddleware
 from ..core import security as auth
 from ..services.replay import ReplayService
 from ..web.templates import FRONTEND_DIR
-from .routes import admin, alerts, pages, reports, system
+from .routes import admin, alerts, monitoring, pages, reports, system
 
 
 def create_app(cfg_path: Optional[str] = None) -> FastAPI:
-    app = FastAPI(title="NAB Anomaly Detection Service", version="1.1.0")
+    app = FastAPI(title="NAB Anomaly Detection Service", version="1.2.0")
     app.add_middleware(
         SessionMiddleware,
         secret_key=auth.session_secret(),
@@ -32,4 +32,5 @@ def create_app(cfg_path: Optional[str] = None) -> FastAPI:
     app.include_router(admin.router)
     app.include_router(reports.router)
     app.include_router(system.router)
+    app.include_router(monitoring.router)
     return app

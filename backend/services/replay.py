@@ -11,7 +11,7 @@ import pandas as pd
 
 from ..analytics.actions import INCIDENT, SKIP, WARNING, ActionEngine, DecisionRecord
 from ..analytics.detector import AnomalyDetector
-from ..analytics.features import OnlineFeatureState
+from ..analytics.features import OnlineFeatureState, fill_missing_steps
 from ..core import security as auth
 from ..core.config import load_config
 from ..core.db import apply_schema, connect
@@ -29,6 +29,8 @@ class Runtime:
     online: OnlineFeatureState
     action: ActionEngine
     engineer_ids: List[int] = field(default_factory=list)
+    model_version: str = "v1"
+    artifact_signature: tuple = ()
     episode_ids: Dict[str, int] = field(default_factory=dict)
     episode_incident: Dict[str, bool] = field(default_factory=dict)
     last_episode_key: Optional[str] = None
@@ -41,53 +43,87 @@ class Runtime:
                 self.action.process(pd.Timestamp(ts), evidence, probability, features)
 
 
+def artifact_signature(path: Path) -> tuple:
+    """Changes when a model activation replaces the detector file."""
+    try:
+        st = path.stat()
+    except OSError:
+        return ()
+    return (st.st_ino, st.st_mtime_ns, st.st_size)
+
+
 class ReplayService:
     """Streaming replay service shared by the demo CLI and the FastAPI app."""
 
-    def __init__(self, cfg_path: Optional[str] = None, logger: Optional[logging.Logger] = None):
+    def __init__(
+        self,
+        cfg_path: Optional[str] = None,
+        logger: Optional[logging.Logger] = None,
+        bootstrap: bool = True,
+    ):
         self.cfg = load_config(cfg_path)
         self.logger = logger or logging.getLogger("nab_service")
         self.runtimes: Dict[str, Runtime] = {}
-        apply_schema(self.cfg)
-        with connect(self.cfg) as conn:
-            ids = auth.seed_default_users(conn)
-        self.engineer_ids = list(ids.values())[:1]
+        if bootstrap:
+            apply_schema(self.cfg)
+            with connect(self.cfg) as conn:
+                ids = auth.seed_default_users(conn)
+            self.engineer_ids = list(ids.values())[:1]
+        else:
+            # Secondary processes (the stream worker) must not re-run schema
+            # migrations or reset users: the API owns that on startup.
+            with connect(self.cfg) as conn:
+                self.engineer_ids = repo.fetch_default_engineer_ids(conn)
 
-    def load_runtime(self, name: str, before_ts: Optional[pd.Timestamp] = None) -> Runtime:
-        if name in self.runtimes:
-            return self.runtimes[name]
-        detector_path = Path(self.cfg["paths"]["artifacts"]) / "detectors" / f"{name}.pkl"
+    def detector_path(self, name: str) -> Path:
+        return Path(self.cfg["paths"]["artifacts"]) / "detectors" / f"{name}.pkl"
+
+    def build_runtime(self, name: str) -> Runtime:
+        """Load the active detector for a series into a fresh, empty runtime."""
+        detector_path = self.detector_path(name)
         if not detector_path.exists():
             raise FileNotFoundError(f"Detector not found: {detector_path}. Run the pipeline first.")
+        signature = artifact_signature(detector_path)
         detector = AnomalyDetector.load(str(detector_path))
         with connect(self.cfg) as conn:
             meta = repo.fetch_series_meta(conn, name)
             if meta is None:
                 raise ValueError(f"Unknown series: {name}")
             params_id = repo.insert_detection_params(conn, meta["series_id"], detector.params.as_db_dict())
-            runtime = Runtime(
-                name=name,
-                series_id=meta["series_id"],
-                step_seconds=meta["step_seconds"],
-                criticality=meta["criticality"],
-                detector=detector,
-                params_id=params_id,
-                online=OnlineFeatureState(detector.ctx),
-                action=ActionEngine(
-                    detector.params,
-                    response_warning_min=int(self.cfg["actions"]["response_warning_min"]),
-                    response_incident_min=int(self.cfg["actions"]["response_incident_min"]),
-                ),
-                engineer_ids=list(self.engineer_ids),
-            )
-            if before_ts is not None:
+        return Runtime(
+            name=name,
+            series_id=meta["series_id"],
+            step_seconds=meta["step_seconds"],
+            criticality=meta["criticality"],
+            detector=detector,
+            params_id=params_id,
+            online=OnlineFeatureState(detector.ctx, keep=detector.params.min_history),
+            action=ActionEngine(
+                detector.params,
+                response_warning_min=int(self.cfg["actions"]["response_warning_min"]),
+                response_incident_min=int(self.cfg["actions"]["response_incident_min"]),
+            ),
+            engineer_ids=list(self.engineer_ids),
+            model_version=str(detector.params.version),
+            artifact_signature=signature,
+        )
+
+    def history_limit(self, runtime: Runtime) -> int:
+        return max(int(runtime.detector.params.min_history), 2 * int(runtime.detector.ctx.period))
+
+    def load_runtime(self, name: str, before_ts: Optional[pd.Timestamp] = None) -> Runtime:
+        cached = self.runtimes.get(name)
+        # Another process (CLI rollback, a retrain) may have activated a
+        # different model version since this runtime was built.
+        if cached is not None and cached.artifact_signature == artifact_signature(self.detector_path(name)):
+            return cached
+        runtime = self.build_runtime(name)
+        if before_ts is not None:
+            with connect(self.cfg) as conn:
                 history = repo.fetch_recent_observations(
-                    conn,
-                    meta["series_id"],
-                    before_ts,
-                    limit=max(detector.params.min_history, 2 * detector.ctx.period),
+                    conn, runtime.series_id, before_ts, limit=self.history_limit(runtime)
                 )
-                runtime.warmup(history)
+            runtime.warmup(history)
         self.runtimes[name] = runtime
         return runtime
 
@@ -146,6 +182,7 @@ class ReplayService:
         persist: bool = True,
         runtime: Optional[Runtime] = None,
         allow_existing: bool = False,
+        split: str = "live",
     ) -> Dict[str, Any]:
         ts = pd.Timestamp(ts)
         if pd.isna(ts):
@@ -169,6 +206,13 @@ class ReplayService:
                         raise ValueError("Наблюдение с такой меткой времени уже обработано")
 
         rt = runtime or self.load_runtime(name, before_ts=ts)
+        last_seen = getattr(rt.online, "timestamps", None)
+        if runtime is None and last_seen and ts <= last_seen[-1]:
+            # The cached API runtime is ahead of this point: rebuild its
+            # history up to `ts` instead of scoring out of order.
+            self.runtimes.pop(name, None)
+            rt = self.load_runtime(name, before_ts=ts)
+        gap = fill_missing_steps(rt.online, ts, value, int(getattr(rt, "step_seconds", 0) or 1))
         history_count = len(rt.online.values)
         min_history = int(rt.detector.params.min_history)
         enough_history = history_count >= min_history
@@ -250,7 +294,7 @@ class ReplayService:
             with connect(self.cfg) as conn:
                 oid = repo.fetch_observation_id(conn, rt.series_id, ts)
                 if oid is None:
-                    oid = repo.insert_observation(conn, rt.series_id, ts, value, split="test")
+                    oid = repo.insert_observation(conn, rt.series_id, ts, value, split=split)
             alert_id = self._persist(rt, rec, oid, episode_id)
 
         return {
@@ -265,6 +309,7 @@ class ReplayService:
             "episode_key": rec.episode_key,
             "alert_id": alert_id,
             "latency_ms": rec.latency_ms,
+            "model_version": getattr(rt, "model_version", None),
             "features": features,
             "data_quality": {
                 "value_finite": True,
@@ -272,6 +317,7 @@ class ReplayService:
                 "history_count": history_count,
                 "min_history": min_history,
                 "enough_history": enough_history,
+                **gap,
             },
         }
 
