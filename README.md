@@ -40,7 +40,18 @@
     или ложную тревогу, диагностика, закрытие, журнал и оперативная статистика;
   - аутентификация по сессии, роли `operator`/`admin`, управление
     пользователями и динамический статус «На смене»;
-  - развёртывание через Docker Compose: PostgreSQL + FastAPI + nginx.
+  - развёртывание через Docker Compose: PostgreSQL + FastAPI + воркер потока + nginx.
+  - **потоковая обработка**: сервис `stream` проигрывает test-отрезки пилотных
+    рядов как живую телеметрию (по точке на ряд в секунду), переживает рестарт,
+    заполняет пропуски онлайн-признаков, ставится на паузу с панели;
+  - **версии данных и модели**: `data-<hash>` по содержимому NAB, разметке и
+    split, `model-<hash>` по данным, конфигу и коду; архив детекторов с
+    манифестом и sha256, реестр в PostgreSQL, откат одной кнопкой или командой;
+  - **мониторинг** задержки (решения и сквозной), пропусков, числа тревог и
+    дрейфа распределений (PSI/KS: значения к train, evidence к validation) со
+    статусами OK/WARN/ALERT, журналом событий, трендами, панелью
+    `/monitoring` и эндпоинтом Prometheus `/metrics`;
+  - инструкция по эксплуатации: [`docs/ЭКСПЛУАТАЦИЯ.md`](docs/ЭКСПЛУАТАЦИЯ.md).
 
 ## Быстрый старт
 
@@ -52,7 +63,7 @@ git clone <your-repo-url> nab-anomaly-system
 cd nab-anomaly-system
 cp .env.example .env          # затем измените NAB_SECRET_KEY и пароли демо-аккаунтов
 docker compose up --build -d  # первый запуск скачает NAB и обучит детекторы
-# dashboard: http://127.0.0.1:8081
+# dashboard: http://127.0.0.1:8081, мониторинг: http://127.0.0.1:8081/monitoring
 ```
 
 Первая сборка/запуск может занять несколько минут: контейнер клонирует датасет
@@ -121,39 +132,46 @@ backend/                     backend-приложение
     app.py                   создание приложения, middleware, static
     dependencies.py          сессия, текущий пользователь, роли
     schemas.py               Pydantic-модели запросов
-    routes/                  маршруты: pages, alerts, admin, reports, system
+    routes/                  маршруты: pages, alerts, admin, reports, system, monitoring
   analytics/                 ML и офлайн-аналитика
     data_loader.py           загрузка NAB, регулярная сетка, разметка
     audit.py                 аудит данных и сезонности
     features.py              пакетные и онлайн-признаки
     detector.py              детектор и калибровка evidence
+    drift.py                 эталон распределения, PSI и KS
     actions.py               автомат эпизодов и дедупликация
     baseline.py              baseline этапа 2
     evaluator.py             event-level и point-level метрики
     pipeline.py              train/evaluate/persist
     reports.py               графики и итоговый отчёт
-  core/                      конфиг, БД, аутентификация
+  core/                      конфиг, БД, аутентификация, versioning.py (версии)
   infrastructure/            PostgreSQL, CSV/PDF, JasperReports, schema.sql
   services/                  сценарии приложения
     replay.py                replay-демо и обработка ручных точек
     alerts.py                выборка алертов для dashboard
     reports.py               подготовка CSV/PDF-отчётов
+    stream.py                воркер потоковой обработки (replay)
+    monitoring.py            метрики мониторинга, статусы, Prometheus
   web/                       серверный рендеринг
     templates.py             загрузка HTML-шаблонов
     views.py                 HTML dashboard и partials
     charts.py                PNG-графики
+    monitoring_views.py      HTML панели мониторинга
+    monitoring_charts.py     PNG-тренды мониторинга
   cli.py                     интерфейс командной строки
 frontend/                    frontend-ассеты
-  templates/                 dashboard.html, login.html
+  templates/                 dashboard.html, monitoring.html, login.html
   static/css/                dashboard.css
-  static/js/                 dashboard.js
+  static/js/                 dashboard.js, monitoring.js
 config.yaml                  пороги, split, benchmark и stress-ряды, демо
 scripts/                     тонкие точки входа
 docker/                      конфиг nginx и entrypoint контейнера
 Dockerfile, docker-compose.yml
 tests/                       unit-тесты
 reports/                     сгенерированные отчёты и графики
-artifacts/detectors/         сериализованные детекторы
+artifacts/detectors/         детекторы активной версии
+artifacts/models/<версия>/   архив детекторов версии + manifest.json
+docs/ЭКСПЛУАТАЦИЯ.md         инструкция по эксплуатации
 data/processed/              размеченные ряды для проверки
 logs/                        лог pipeline
 ```
@@ -175,6 +193,17 @@ logs/                        лог pipeline
 | `log_entries` | журнал аудита рядов и алертов |
 | `quality_stats` | TP/FP/FN, recall, precision, F1, FP/24h, стоимость |
 | `label_windows` | комбинированные окна NAB и сырые onset-метки |
+
+Этап 4 добавляет пять таблиц. Они не сбрасываются при переобучении, поэтому
+история версий сохраняется:
+
+| таблица | назначение |
+|---|---|
+| `data_versions` | версия данных: sha256 файлов и разметки, коммит NAB, манифест |
+| `model_versions` | версия модели: данные, код, конфиг, метрики, статус `active`/`archived` |
+| `drift_reference` | эталонные распределения train по значению и evidence для PSI/KS |
+| `stream_state` | позиция, сдвиг, счётчики и пульс воркера потока, флаг паузы |
+| `monitoring_snapshots` | снимки метрик мониторинга для трендов и журнала смены статусов |
 
 В исходном паспорте исправлены две ссылки: `log_entries.alert_id` ссылается на
 `alerts` (а не на `duty_engineers`), а `check_results.engineer_id` ссылается на
@@ -302,7 +331,14 @@ Endpoints:
   реальный сбой переводит алерт в `ACKNOWLEDGED`, ложная тревога — в `CLOSED`;
 - `POST /alerts/{id}/close` — закрыть подтверждённый алерт после диагностики;
 - `GET /stats?limit=100` — статистика качества;
-- `GET /stats/operational` — живые счётчики алертов и проверок.
+- `GET /stats/operational` — живые счётчики алертов и проверок;
+- `GET /monitoring` — панель мониторинга (автообновление каждые 5 с);
+- `GET /monitoring/summary` — метрики мониторинга в JSON;
+- `GET /monitoring/partials`, `GET /monitoring/chart.png` — фрагменты и тренды панели;
+- `GET /metrics` — Prometheus (сессия или `Authorization: Bearer $NAB_METRICS_TOKEN`);
+- `GET /versions` — реестр версий модели и данных;
+- `POST /versions/{version}/activate` — откат на версию, только администратор;
+- `POST /stream/pause`, `POST /stream/resume` — пауза потока, только администратор.
 
 Сессии подписываются через `itsdangerous` и хранятся в HttpOnly SameSite=Lax
 cookie. Пароли используют PBKDF2-HMAC-SHA256 (260k итераций, соль на
@@ -380,9 +416,10 @@ docker compose up --build
 # dashboard: http://127.0.0.1:8081
 ```
 
-Контейнер `app` ждёт PostgreSQL, затем запускает uvicorn за nginx. При
-`NAB_RUN_PIPELINE=auto` (по умолчанию) pipeline запускается только если база
-или детекторы отсутствуют. Установите `NAB_RUN_PIPELINE=1`, чтобы принудительно
+Контейнер `app` ждёт PostgreSQL, затем запускает uvicorn за nginx. Контейнер
+`stream` стартует после того, как `app` стал healthy, и подаёт точки в
+детекторы. При `NAB_RUN_PIPELINE=auto` (по умолчанию) pipeline запускается,
+только если в базе нет данных, детекторов или активной версии модели. Установите `NAB_RUN_PIPELINE=1`, чтобы принудительно
 сбросить и перезапустить, или `0`, чтобы пропустить. Данные, артефакты, отчёты
 и логи хранятся в именованных volumes; данные PostgreSQL — в `pgdata`. Чтобы
 скопировать сгенерированные отчёты из volume:

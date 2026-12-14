@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NAB Anomaly, этап 4</title>
+<meta name="claude:search" content="Лендинг для защиты этапа 4 учебного проекта по обнаружению аномалий в телеметрии на данных NAB. Показывает, как настроена пакетная и потоковая обработка и что изменилось: версии данных и модели, мониторинг задержки, пропусков, тревог и дрейфа, откат модели. Тёмная шапка со схемой маршрута точки через систему, таблицы порогов, график шума PSI, сравнение качества и маршрут демонстрации. Похоже на технический одностраничник или презентацию продукта.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technical defense, calm and exact like a good engineering one-pager
+   IDEA the page behaves like the system's own runbook: the route of one telemetry point, then what watches it
+   PICTURE the processing route drawn large: five stations, a point travelling, a monitor attached to each station
+   COLOUR the product's navy #0b1020 hero in both themes; below, white by day and navy at night; blue lead, green/amber/red only for statuses
+   TYPE Manrope 800 for titles, Inter for text, JetBrains Mono for version ids and commands
+   LAYOUT title and key figures across the top, route full width beneath; bands below with text beside its graphic; phone stacks title, route, figures */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1020);--panel:light-dark(#f2f5fd,#131a2e);--ink:light-dark(#0b1020,#e8ecf8);--muted:light-dark(#4a5675,#93a0bf);--line:light-dark(#dbe2f2,#273252);--accent:light-dark(#2f5fe0,#5b8cff);--ok:light-dark(#0f8a4a,#35d07f);--warn:light-dark(#9a5c00,#ffb020);--alert:light-dark(#c8323f,#ff5c6c)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Manrope,Inter,system-ui,sans-serif;letter-spacing:-.02em;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,4.6vw,52px);font-weight:800;text-wrap:balance;max-width:16ch}
+h2{font-size:clamp(26px,3vw,36px);font-weight:800;text-wrap:balance;margin-bottom:14px}
+h3{font-size:18px;font-weight:600;line-height:1.25;margin-bottom:6px}
+p{margin:0 0 12px;max-width:68ch}
+code,.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:.92em;overflow-wrap:anywhere}
+a{color:var(--accent)}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.alt{background:var(--panel)}
+.muted{color:var(--muted)}
+.small{font-size:14px}
+.scroll{overflow-x:auto}
+/* hero: the product's own night ground in both themes */
+.hero{background:#0b1020;color:#e8ecf8}
+.hero .muted{color:#93a0bf}
+nav{display:flex;gap:6px 18px;align-items:center;padding:14px max(5vw,16px);background:#0b1020;border-bottom:1px solid #273252;flex-wrap:nowrap;overflow-x:auto}
+nav>*{flex:none}
+nav b{font-family:Manrope,Inter,sans-serif;color:#e8ecf8;white-space:nowrap;margin-right:8px}
+nav b span{color:#5b8cff}
+nav a{color:#c8d6ff;text-decoration:none;font-size:14px;white-space:nowrap;padding:10px 2px}
+nav a:hover,nav a:focus-visible{color:#fff;text-decoration:underline}
+@media(min-width:900px){nav{position:sticky;top:0;z-index:5}}
+.top{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px 48px;align-items:end}
+.lead{font-size:18px;color:#c3cce4;margin-top:16px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:18px 24px}
+.figs div{border-top:2px solid #5b8cff;padding-top:10px}
+.figs strong{display:block;font-family:Manrope,Inter,sans-serif;font-size:clamp(26px,3vw,34px);font-weight:800;white-space:nowrap;color:#fff}
+.figs span{font-size:14px;color:#93a0bf}
+.fig{position:relative;margin-top:28px;height:340px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+@media(max-width:640px){.fig{height:600px}}
+@media(max-width:800px){.top{grid-template-columns:minmax(0,1fr)}}
+/* tables */
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-weight:600;color:var(--muted);font-size:14px;padding:10px 12px;border-bottom:1px solid var(--line)}
+td{padding:12px;border-bottom:1px solid var(--line);vertical-align:top}
+td.num,th.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td:first-child{font-weight:600}
+.was{color:var(--muted)}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--muted);font-weight:500}.stack td.num{text-align:start}}
+/* two-column bands */
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:32px 56px;align-items:start}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}}
+.shot{margin:28px 0 0}
+.shot img{display:block;width:100%;max-width:100%;height:auto;border:1px solid var(--line);border-radius:10px}
+.shot figcaption{font-size:14px;color:var(--muted);margin-top:8px}
+/* chart rows */
+.rows{display:grid;gap:14px;margin-top:8px}
+.row{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 9.5em;gap:14px;align-items:center}
+.row .nm{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.row .val{font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--muted);text-align:right}
+.track{position:relative;height:26px;background:color-mix(in srgb,var(--line) 45%,transparent);border-radius:4px}
+.bar{position:absolute;top:7px;height:12px;left:0;border-radius:3px;background:color-mix(in srgb,var(--accent) 35%,transparent)}
+.dot{position:absolute;top:6px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--accent);border:2px solid var(--bg)}
+.dot.base{background:var(--muted)}
+.link{position:absolute;top:12px;height:2px;background:var(--muted)}
+.tline{position:absolute;top:-4px;bottom:-4px;width:0;border-left:2px dashed}
+.tline.w{border-color:var(--warn)}
+.tline.a{border-color:var(--alert)}
+.over{position:absolute;right:6px;top:3px;font-size:13px;font-weight:600;color:var(--ink)}
+.axis{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 9.5em;gap:14px;font-size:13px;color:var(--muted)}
+.axis .tk{position:relative;height:18px}
+.axis .tk span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--muted);margin-top:12px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-1px;margin-right:6px}
+@media(max-width:600px){.row,.axis{grid-template-columns:minmax(0,1fr) 9.5em}.row .nm{grid-column:1/-1}.row .track{grid-column:1}.axis .lbl{display:none}}
+/* lists */
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 48px}
+@media(max-width:700px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.grid2 p{font-size:15px}
+ol.steps{margin:0;padding-left:1.3em}
+ol.steps li{margin-bottom:10px;padding-left:4px}
+.ver{display:grid;gap:12px;margin:8px 0 20px}
+.ver div{padding:14px 16px;background:var(--panel);border-radius:8px}
+.alt .ver div{background:var(--bg)}
+.ver b{font-family:"JetBrains Mono",ui-monospace,monospace;font-weight:500;color:var(--accent);font-size:17px;overflow-wrap:anywhere}
+.tl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px 20px;margin:0}
+.tl dt{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap;color:var(--accent)}
+.tl dd{margin:0}
+.st{display:inline-block;font-size:13px;font-weight:600;padding:1px 8px;border-radius:99px;white-space:nowrap}
+.st.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,transparent)}
+.st.warn{color:var(--warn);background:color-mix(in srgb,var(--warn) 16%,transparent)}
+.st.alert{color:var(--alert);background:color-mix(in srgb,var(--alert) 14%,transparent)}
+pre{background:#0b1020;color:#e8ecf8;padding:14px 16px;border-radius:8px;overflow-x:auto;font-size:14px;margin:8px 0 16px}
+footer{background:#0b1020;color:#c3cce4}
+footer a{color:#8fb0ff}
+footer .muted{color:#93a0bf}
+</style>
+</head>
+<body>
+<header class="hero">
+  <nav aria-label="Разделы">
+    <b>NAB <span>Anomaly System</span></b>
+    <a href="#processing">Обработка</a>
+    <a href="#changes">Что изменилось</a>
+    <a href="#monitoring">Мониторинг</a>
+    <a href="#drift">Дрейф</a>
+    <a href="#versions">Версии</a>
+    <a href="#reliability">Надёжность</a>
+    <a href="#quality">Качество</a>
+    <a href="#limits">Ограничения</a>
+    <a href="#demo">Демо</a>
+  </nav>
+  <div class="band"><div class="wrap">
+    <div class="top">
+      <div>
+        <p class="muted small">Вариант 7, аномалии в потоковой телеметрии · этап 4, эксплуатация и MLOps</p>
+        <h1>Детектор аномалий стал сервисом, который можно эксплуатировать</h1>
+        <p class="lead">Точки телеметрии идут потоком, у каждой версии данных и модели есть номер, за задержкой, пропусками, тревогами и дрейфом следит панель, а неудачную модель можно откатить одной кнопкой. Всё поднимается одной командой.</p>
+      </div>
+      <div class="figs" aria-label="Ключевые цифры">
+        <div><strong>1–2 мс</strong><span>задержка решения p95, порог 250 мс</span></div>
+        <div><strong>20–40 мс</strong><span>сквозная задержка p95, порог 500 мс</span></div>
+        <div><strong>300</strong><span>точек в минуту: 5 рядов по точке в секунду</span></div>
+        <div><strong>≈4 с</strong><span>переключение модели без перезапуска</span></div>
+        <div><strong>121</strong><span>автотест, запуск одной командой</span></div>
+      </div>
+    </div>
+    <div class="fig" role="img" aria-label="Маршрут точки: поток, признаки, детектор, решение, журнал; к каждому этапу подключён монитор"><svg id="route"></svg></div>
+    <p class="muted small" style="margin-top:8px">Маршрут одной точки через систему. Подписи над станциями — мониторы, которые за ней следят.</p>
+  </div></div>
+</header>
+
+<main>
+<section class="band alt" id="processing"><div class="wrap">
+  <h2>Обработка в двух режимах: пакетный обучает, потоковый работает</h2>
+  <p class="muted">Задание допускает любой из двух. Мы сделали оба, потому что у них разные задачи: обучению и оценке нужна вся история с разметкой, а тревогам по телеметрии нужна скорость реакции.</p>
+  <div class="grid2">
+    <div>
+      <h3>Пакетная: обучение и оценка</h3>
+      <p class="small muted">Запускается сама при первом старте контейнера, если активной модели нет, и по команде при переобучении.</p>
+      <ol class="steps">
+        <li>Загружает 11 рядов NAB и разметку аномалий.</li>
+        <li>Делит каждый ряд по времени: 30 % train, 30 % validation, 40 % test.</li>
+        <li>Обучает детектор на нормальных точках train, калибрует вероятность по разметке validation.</li>
+        <li>Прогоняет test и считает качество.</li>
+        <li>Сохраняет версию, архив детекторов и эталоны для дрейфа, делает версию активной.</li>
+      </ol>
+      <pre>python -m backend.cli pipeline</pre>
+      <p class="small">Те же данные, конфигурация и код дают тот же номер версии.</p>
+    </div>
+    <div>
+      <h3>Потоковая: эксплуатация</h3>
+      <p class="small muted">Отдельный контейнер <code>stream</code>: 5 пилотных рядов, по точке в секунду на ряд, интервал настраивается.</p>
+      <ol class="steps">
+        <li>Пропуски заполняются: короткие линейно, длинные сезонным значением.</li>
+        <li>Признаки считаются онлайн по скользящим окнам.</li>
+        <li>Детектор даёт оценку и калиброванную вероятность аномалии.</li>
+        <li>Политика выбирает SKIP, WARNING или INCIDENT. Тревога поднимается после двух аномальных точек подряд, повторы внутри эпизода подавляются.</li>
+        <li>Наблюдение, решение, эпизод, алерт и запись журнала сохраняются в PostgreSQL.</li>
+      </ol>
+      <pre>docker compose up -d stream</pre>
+      <p class="small">Позиция хранится в базе: перезапуск без потерь и дублей. Новая версия модели подхватывается на лету, поток можно поставить на паузу с панели. Одиночную точку принимает тот же обработчик через <code>POST /observe</code>.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="changes"><div class="wrap">
+  <h2>Было разовым прогоном, стало сервисом</h2>
+  <p class="muted">На этапе 3 детектор обучался и один раз прогонялся по тестовым данным. Эксплуатировать такое нельзя: непонятно, какая модель работает, как её откатить, и никто не заметит, что поток встал или данные изменились.</p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th style="width:18%">Что</th><th style="width:34%">Этап 3</th><th>Этап 4</th></tr></thead>
+    <tbody>
+      <tr><td data-l="Что">Обработка</td><td data-l="Этап 3" class="was">Разовый пакетный прогон</td><td data-l="Этап 4">Контейнер <code>stream</code>: 5 рядов по точке в секунду, продолжение с того же места после перезапуска. Пакетный режим остался для обучения и оценки</td></tr>
+      <tr><td data-l="Что">Версии</td><td data-l="Этап 3" class="was">Модель «v1»</td><td data-l="Этап 4">Номера-хеши <code>data-…</code>, <code>model-…</code>, <code>code-…</code>, архив версий с контрольными суммами</td></tr>
+      <tr><td data-l="Что">Откат</td><td data-l="Этап 3" class="was">Только переобучением</td><td data-l="Этап 4">Кнопка на панели или команда, поток переключается сам</td></tr>
+      <tr><td data-l="Что">Наблюдаемость</td><td data-l="Этап 3" class="was">Счётчики алертов на дашборде, дрейф только в офлайн-аудите</td><td data-l="Этап 4">7 сигналов со статусами OK, WARN, ALERT, журнал смен статуса, тренды за час, метрики Prometheus</td></tr>
+      <tr><td data-l="Что">Пропуски</td><td data-l="Этап 3" class="was">Не отслеживались в работе</td><td data-l="Этап 4">Короткие разрывы заполняются, все пропуски считаются и видны на панели</td></tr>
+      <tr><td data-l="Что">Документация</td><td data-l="Этап 3" class="was">README</td><td data-l="Этап 4">Инструкция по эксплуатации: что делать при каждом сигнале, откат, резервная копия</td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<section class="band alt" id="monitoring"><div class="wrap">
+  <div class="cols">
+    <div>
+      <h2>Семь сигналов, у каждого два порога</h2>
+      <p>Метрики считаются по последним суткам данных каждого ряда, это 288 точек. Общий статус и плитки строятся по рядам потока; пакетные ряды, включая стресс-набор, видны в таблице для справки.</p>
+      <p>Каждая смена статуса пишется в журнал. Снимки метрик делаются каждые 15 секунд и хранятся 48 часов. Внешние системы забирают метрики с <code>/metrics</code>.</p>
+      <p class="muted small">Порог тревог 2 в сутки — бюджет ложных тревог из этапа 1. Порог задержки 1000 мс — целевое время ответа оттуда же.</p>
+    </div>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>Монитор</th><th>Что измеряет</th><th class="num">WARN</th><th class="num">ALERT</th></tr></thead>
+      <tbody>
+        <tr><td data-l="Монитор">Задержка решения</td><td data-l="Что">p95 времени на признаки, оценку и выбор действия</td><td data-l="WARN" class="num">250 мс</td><td data-l="ALERT" class="num">1000 мс</td></tr>
+        <tr><td data-l="Монитор">Сквозная задержка</td><td data-l="Что">p95 от выпуска точки до записи решения в базу</td><td data-l="WARN" class="num">500 мс</td><td data-l="ALERT" class="num">2000 мс</td></tr>
+        <tr><td data-l="Монитор">Свежесть</td><td data-l="Что">Секунды без новых точек</td><td data-l="WARN" class="num">30 с</td><td data-l="ALERT" class="num">120 с</td></tr>
+        <tr><td data-l="Монитор">Пропуски</td><td data-l="Что">Доля потерянных и заполненных точек за сутки</td><td data-l="WARN" class="num">2 %</td><td data-l="ALERT" class="num">10 %</td></tr>
+        <tr><td data-l="Монитор">Тревоги</td><td data-l="Что">Предупреждения и инциденты за сутки на ряд</td><td data-l="WARN" class="num">2</td><td data-l="ALERT" class="num">4</td></tr>
+        <tr><td data-l="Монитор">Дрейф данных</td><td data-l="Что">PSI значений к нормальной части train</td><td data-l="WARN" class="num">0.10</td><td data-l="ALERT" class="num">0.25</td></tr>
+        <tr><td data-l="Монитор">Дрейф оценки</td><td data-l="Что">PSI оценки модели к нормальной части validation</td><td data-l="WARN" class="num">0.25</td><td data-l="ALERT" class="num">0.50</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+  <figure class="shot">
+    <img src="panel.jpg" alt="Панель /monitoring: плитки потока, модели, задержки, пропусков, тревог и дрейфа, ниже таблица по рядам" width="1440" height="1100" loading="lazy">
+    <figcaption>Панель <code>/monitoring</code> на стенде 7 декабря 2026, в момент сбоя: <code>art_daily_jumpsup</code> и <code>rds_cpu</code> подняли инциденты, монитор дрейфа это подтверждает. Пропусков нет, задержка в норме. Обновляется каждые 5 секунд.</figcaption>
+  </figure>
+</div></section>
+
+<section class="band" id="drift"><div class="wrap">
+  <div class="cols">
+    <div>
+      <h2>Дрейф меряем двумя сигналами, потому что реакция разная</h2>
+      <p><b>Дрейф данных</b> — изменился сам ряд: уровень или разброс. Детектор работает на скользящих нормализованных признаках и к сдвигу уровня устойчив, так что это повод наблюдать.</p>
+      <p><b>Дрейф оценки</b> — модель видит поток иначе, чем на отложенных данных. Решениям меньше доверия: сверяем алерты с реальностью и переобучаем.</p>
+      <p>Статус ставится по PSI, KS-тест показан рядом для подтверждения. Дрейф считается только по полным суткам: часть суток сравнивать с суточным эталоном нельзя, сезонность выглядела бы как дрейф.</p>
+    </div>
+    <div>
+      <h3>У стабильных рядов шум PSI оценки не выше 0.24, поэтому порог 0.25</h3>
+      <p class="muted small">PSI оценки модели на сутках тестового отрезка без размеченных аномалий, эталон — validation. Полоса до максимума, точка — медиана.</p>
+      <div class="rows" id="noise"></div>
+      <div class="axis" aria-hidden="true"><span class="lbl"></span><div class="tk" id="noiseAxis"></div><span></span></div>
+      <div class="legend"><span><i style="background:var(--accent)"></i>медиана</span><span><i style="background:var(--warn)"></i>WARN 0.25</span><span><i style="background:var(--alert)"></i>ALERT 0.50</span></div>
+      <p class="small" style="margin-top:12px"><code>ec2_network_in_5abac7</code> далеко за порогом. Это единственный пилотный ряд, где детектор пропустил аномалию на тесте: монитор указывает ровно на слабое место модели.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band alt" id="versions"><div class="wrap">
+  <div class="cols">
+    <div>
+      <h2>Версия — это хеш входов, поэтому её нельзя перепутать</h2>
+      <div class="ver">
+        <div><b>data-6bc43919f9</b><br><span class="small">sha256 CSV-файлов NAB, разметки и параметров разбиения 30/30/40, плюс коммит NAB</span></div>
+        <div><b>model-b211d24369</b><br><span class="small">версия данных + конфигурация (seed, детектор, правила действий) + код детектора</span></div>
+        <div><b>code-9136216285</b><br><span class="small">хеш четырёх файлов аналитики: видно, менялся ли код</span></div>
+      </div>
+      <p class="small">Проверено: повторное обучение дало ту же <code>model-b211d24369</code>, а изменение одного параметра (подтверждение тремя точками вместо двух) — новую <code>model-825d5082ee</code>.</p>
+    </div>
+    <div>
+      <h3>Откат за один шаг</h3>
+      <ol class="steps">
+        <li>Администратор нажимает «Сделать активной» и подтверждает. Оператору откат запрещён (403).</li>
+        <li>Контрольные суммы детекторов сверяются с <code>manifest.json</code>. При несовпадении ответ 409, ничего не меняется.</li>
+        <li>Файлы подменяются атомарно: временный файл и переименование.</li>
+        <li>В базе остаётся одна активная версия, это гарантирует уникальный индекс.</li>
+        <li>Поток замечает новую версию и перезагружает детекторы, API — по изменению файлов.</li>
+        <li>В журнал пишутся «admin активировал …» и «поток переключён на …».</li>
+      </ol>
+      <pre>python -m backend.cli models list
+python -m backend.cli models activate model-825d5082ee</pre>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="reliability"><div class="wrap">
+  <h2>Падения, пропуски и перезапуски не ломают поток</h2>
+  <div class="grid2">
+    <div><h3>Перезапуск потока</h3><p>Позиция каждого ряда хранится в базе. После старта состояние признаков восстанавливается по истории примерно за 4 секунды, обработка продолжается с того же места. Уже обработанные точки пропускаются: дублей нет.</p></div>
+    <div><h3>Пропущенные точки</h3><p>Разрывы до 6 шагов (30 минут) заполняются линейно, длинные — сезонным значением. Заполненные точки помечаются и попадают в монитор пропусков. Проверено: потеря 5 % точек переводит монитор в WARN за 1–2 минуты.</p></div>
+    <div><h3>Упал воркер или база</h3><p>Docker перезапускает сервисы и следит за воркером по файлу пульса. Панель и API продолжают работать. Через 30 секунд без пульса поток желтеет, через 2 минуты помечается «остановлен».</p></div>
+    <div><h3>Плохая модель, потеря данных</h3><p>Откат одной кнопкой, предыдущие детекторы лежат в архиве. Резервная копия <code>pg_dump --clean</code>; восстановление проверено на отдельной базе.</p></div>
+  </div>
+</div></section>
+
+<section class="band alt" id="quality"><div class="wrap">
+  <div class="cols">
+    <div>
+      <h2>Качество детектора не пострадало</h2>
+      <p>Пять пилотных рядов, тестовый отрезок. Детектор этапа 3 против порогового базового решения. На этапе 4 модель не менялась; сервисная обвязка добавила наблюдаемость, не трогая решения.</p>
+      <p class="small muted">Найдено 5 аномалий из 6, ложных тревог ноль. Стоимость ошибок по матрице этапа 1 — 18 условных единиц против 72 у базового решения.</p>
+    </div>
+    <div>
+      <div class="rows" id="quality-rows"></div>
+      <div class="legend"><span><i style="background:var(--muted)"></i>пороговое базовое решение</span><span><i style="background:var(--accent)"></i>детектор</span></div>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="limits"><div class="wrap">
+  <h2>Ограничения, о которых говорим честно</h2>
+  <div class="grid2">
+    <div><h3>Поток — повтор истории</h3><p>У NAB нет живого источника, поэтому поток прокручивает тестовые отрезки со сдвигом на целые недели. Реальная шина подключается заменой источника, код обработки тот же. В начале каждого круга окно дрейфа набирается заново около 5 минут.</p></div>
+    <div><h3>Один воркер</h3><p>Состояние детектора хранится в памяти процесса. При падении теряются только секунды на прогрев. Ряды независимы, так что воркеры можно разнести по рядам.</p></div>
+    <div><h3>Нет внешней рассылки</h3><p>Сигналы видны на панели и в журнале. Alertmanager и Grafana подключаются к <code>/metrics</code> без изменений в коде.</p></div>
+    <div><h3>Нет постепенного выпуска</h3><p>Новая модель включается сразу на все ряды. Защита от плохой версии — быстрый откат и сравнение версий по метрикам качества.</p></div>
+  </div>
+</div></section>
+
+<section class="band alt" id="demo"><div class="wrap">
+  <div class="cols">
+    <div>
+      <h2>Что покажем за пять минут</h2>
+      <p>Стенд запущен заранее, чтобы у каждого ряда набрались сутки данных.</p>
+      <p class="small">Статусы на живом стенде меняются: <span class="st ok">OK</span> <span class="st warn">WARN</span> <span class="st alert">ALERT</span>. Жёлтый дрейф у облачных метрик — реальный сдвиг уровня, а не ошибка монитора.</p>
+    </div>
+    <dl class="tl">
+      <dt>0:00</dt><dd><code>docker compose ps</code>: база, API с панелью, поток и nginx, все здоровы</dd>
+      <dt>0:30</dt><dd>Плитки панели: поток, активная модель, задержка, пропуски, тревоги, дрейф</dd>
+      <dt>1:30</dt><dd>Таблица рядов: дрейф данных и дрейф оценки, KS для подтверждения</dd>
+      <dt>2:30</dt><dd>Тренды за последний час с порогами</dd>
+      <dt>3:00</dt><dd>Откат на <code>model-825d5082ee</code> и обратно, записи в журнале</dd>
+      <dt>4:00</dt><dd>Пауза и продолжение потока</dd>
+      <dt>4:30</dt><dd>Инструкция по эксплуатации: что делать, когда монитор горит</dd>
+    </dl>
+  </div>
+</div></section>
+</main>
+
+<footer class="band"><div class="wrap">
+  <div class="grid2">
+    <div>
+      <h3>Запуск</h3>
+      <pre style="background:#131a2e">docker compose up -d
+open http://127.0.0.1:8081/monitoring</pre>
+    </div>
+    <div>
+      <h3>Документы в репозитории</h3>
+      <p class="small"><code>docs/ЭКСПЛУАТАЦИЯ.md</code> — инструкция по эксплуатации<br><code>docs/defense/ЭТАП_4_ТЕКСТ_ЗАЩИТЫ.md</code> — текст защиты и ответы на вопросы<br><code>README.md</code> — обзор проекта и API</p>
+      <p class="small muted">Данные: Numenta Anomaly Benchmark. Цифры на странице сняты со стенда 7 декабря 2026.</p>
+    </div>
+  </div>
+</div></footer>
+
+<script>
+{
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  // Route picture
+  const stations = [
+    ['Поток', '5 рядов × 1 точка/с'],
+    ['Признаки', 'онлайн, заполнение пропусков'],
+    ['Детектор', 'оценка и вероятность'],
+    ['Решение', 'SKIP · WARNING · INCIDENT'],
+    ['Журнал', 'PostgreSQL, панель, /metrics']
+  ];
+  const probes = [['Дрейф данных', 'PSI value'], ['Пропуски', 'Пропуски'], ['Дрейф оценки', 'PSI evidence'], ['Тревоги за сутки', 'Тревоги'], ['Свежесть, сквозная p95', 'Свежесть']];
+  const C = {ink: '#e8ecf8', muted: '#93a0bf', accent: '#5b8cff', line: '#273252', panel: '#131a2e', ok: '#35d07f'};
+  const svg = document.getElementById('route');
+  const pill = (x, y, text, anchor) => {
+    const w = text.length * 7.8 + 30;
+    const W = svg.clientWidth;
+    const x0 = Math.max(6, Math.min(W - w - 6, anchor === 'start' ? x : x - w / 2));
+    return `<rect x="${x0}" y="${y - 14}" width="${w}" height="28" rx="14" fill="${C.panel}" stroke="${C.line}"/>` +
+      `<circle cx="${x0 + 14}" cy="${y}" r="4" fill="${C.ok}"/>` +
+      `<text x="${x0 + 24}" y="${y + 5}" font-size="13" fill="${C.ink}">${esc(text)}</text>`;
+  };
+  const drawRoute = () => {
+    const W = svg.clientWidth, H = svg.clientHeight;
+    let out = '';
+    if (W >= 640) {
+      const mL = W >= 1000 ? 105 : Math.max(48, W * 0.08), mR = mL, y = Math.round(H * 0.58);
+      const gap = (W - mL - mR) / (stations.length - 1);
+      const xs = stations.map((_, i) => mL + i * gap);
+      const longLabels = gap >= 230;
+      out += `<line x1="${xs[0]}" y1="${y}" x2="${xs[4]}" y2="${y}" stroke="${C.accent}" stroke-width="3" stroke-opacity=".55"/>`;
+      // decision latency bracket over features..decision
+      const by = y - 128;
+      out += `<path d="M${xs[1]} ${by + 8}V${by}H${xs[3]}V${by + 8}" fill="none" stroke="${C.muted}" stroke-width="1.5"/>`;
+      out += `<text x="${xs[2]}" y="${by - 10}" text-anchor="middle" font-size="14" fill="${C.ink}">задержка решения p95: 1–2 мс</text>`;
+      xs.forEach((x, i) => {
+        const label = longLabels ? probes[i][0] : probes[i][1];
+        out += `<line x1="${x}" y1="${y - 56}" x2="${x}" y2="${y - 18}" stroke="${C.line}" stroke-width="2"/>`;
+        out += pill(x, y - 70, label, 'middle');
+        out += `<circle cx="${x}" cy="${y}" r="16" fill="#0b1020" stroke="${C.accent}" stroke-width="3"/><circle cx="${x}" cy="${y}" r="6" fill="${C.accent}"/>`;
+        out += `<text x="${x}" y="${y + 42}" text-anchor="middle" font-size="17" font-weight="600" fill="${C.ink}">${esc(stations[i][0])}</text>`;
+        if (gap >= 170) out += `<text x="${x}" y="${y + 64}" text-anchor="middle" font-size="13" fill="${C.muted}">${esc(stations[i][1])}</text>`;
+      });
+      out += `<text x="${xs[2]}" y="${y + (gap >= 170 ? 88 : 66)}" text-anchor="middle" font-size="13" font-family="JetBrains Mono,monospace" fill="${C.accent}">model-b211d24369</text>`;
+      if (!reduce) out += `<circle r="7" fill="#fff"><animateMotion dur="6s" repeatCount="indefinite" path="M${xs[0]} ${y}H${xs[4]}"/></circle>`;
+    } else {
+      const x = 30, top = 44, gap = (H - top - 70) / (stations.length - 1);
+      const ys = stations.map((_, i) => top + i * gap);
+      out += `<line x1="${x}" y1="${ys[0]}" x2="${x}" y2="${ys[4]}" stroke="${C.accent}" stroke-width="3" stroke-opacity=".55"/>`;
+      ys.forEach((y, i) => {
+        out += `<circle cx="${x}" cy="${y}" r="14" fill="#0b1020" stroke="${C.accent}" stroke-width="3"/><circle cx="${x}" cy="${y}" r="5" fill="${C.accent}"/>`;
+        out += `<text x="${x + 28}" y="${y - 4}" font-size="17" font-weight="600" fill="${C.ink}">${esc(stations[i][0])}</text>`;
+        out += `<text x="${x + 28}" y="${y + 16}" font-size="13" fill="${C.muted}">${esc(stations[i][1])}</text>`;
+        out += pill(x + 28, y + 44, probes[i][0], 'start');
+      });
+      if (!reduce) out += `<circle r="6" fill="#fff"><animateMotion dur="6s" repeatCount="indefinite" path="M${x} ${ys[0]}V${ys[4]}"/></circle>`;
+    }
+    svg.innerHTML = out;
+  };
+  const routeObserver = new ResizeObserver(drawRoute);
+  routeObserver.observe(svg);
+
+  // Evidence PSI noise floor on normal test days (reference: validation)
+  const MAX = 1.0;
+  const noise = [
+    ['art_daily_small_noise', 0.078, 0.098, 5],
+    ['art_daily_jumpsup', 0.209, 0.243, 3],
+    ['ec2_request_latency', 0.095, 0.117, 4],
+    ['rds_cpu_utilization', 0.068, 0.068, 1],
+    ['ec2_network_in_5abac7', 0.810, 2.056, 4]
+  ];
+  const pct = v => Math.min(v / MAX, 1) * 100;
+  document.getElementById('noise').innerHTML = noise.map(([name, med, max, days]) =>
+    `<div class="row"><span class="nm">${esc(name)}</span><div class="track">` +
+    `<span class="bar" style="width:${pct(max)}%"></span>` +
+    `<span class="tline w" style="left:25%"></span><span class="tline a" style="left:50%"></span>` +
+    `<span class="dot" style="left:${pct(med)}%"></span>` +
+    (max > MAX ? `<span class="over">→</span>` : '') +
+    `</div><span class="val">${med.toFixed(2)} / ${max.toFixed(2)} · ${days} сут.</span></div>`
+  ).join('');
+  document.getElementById('noiseAxis').innerHTML = [0, 0.25, 0.5, 0.75, 1].map(v =>
+    `<span style="left:${pct(v)}%">${v === 1 ? '1.0' : v}</span>`).join('');
+
+  // Quality: threshold baseline vs detector, pilot test segment
+  const quality = [
+    ['Precision', 0.23, 1.00],
+    ['Recall', 1.00, 0.83],
+    ['F1', 0.375, 0.909]
+  ];
+  const qRows = quality.map(([name, base, det]) => {
+    const lo = Math.min(base, det) * 100, hi = Math.max(base, det) * 100;
+    return `<div class="row"><span class="nm">${esc(name)}</span><div class="track">` +
+      `<span class="link" style="left:${lo}%;width:${hi - lo}%"></span>` +
+      `<span class="dot base" style="left:${base * 100}%"></span><span class="dot" style="left:${det * 100}%"></span>` +
+      `</div><span class="val">${base.toFixed(2)} → ${det.toFixed(2)}</span></div>`;
+  });
+  qRows.push(`<div class="row"><span class="nm">Ложные тревоги</span><div class="track">` +
+    `<span class="link" style="left:0;width:100%"></span>` +
+    `<span class="dot base" style="left:100%"></span><span class="dot" style="left:0%"></span>` +
+    `</div><span class="val">20 → 0</span></div>`);
+  document.getElementById('quality-rows').innerHTML = qRows.join('');
+}
+</script>
+</body>
+</html>

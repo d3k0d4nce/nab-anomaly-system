@@ -65,3 +65,18 @@ def test_invalid_timestamp_is_rejected():
     service = service_without_db()
     with pytest.raises(ValueError):
         service.process_point("series", "not-a-date", 1.0, persist=False)
+
+
+def test_artifact_signature_changes_when_file_is_replaced(tmp_path):
+    import os
+
+    from backend.services.replay import artifact_signature
+
+    path = tmp_path / "s.pkl"
+    assert artifact_signature(path) == ()
+    path.write_bytes(b"v1")
+    first = artifact_signature(path)
+    tmp = tmp_path / ".s.pkl.tmp"
+    tmp.write_bytes(b"v2-longer")
+    os.replace(tmp, path)
+    assert artifact_signature(path) != first

@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import pandas as pd
-from psycopg2.extras import execute_values
+from psycopg2.extras import Json, execute_values
 
 
 def seed_engineers(conn, engineers: Sequence[Tuple[str, str]]) -> List[int]:
@@ -1011,3 +1011,369 @@ def fetch_quality_stats(
         )
         cols = [c.name for c in cur.description]
         return [dict(zip(cols, row)) for row in cur.fetchall()]
+
+
+# --- Stage 4: versions, stream state and monitoring -------------------------
+
+
+def _rows(cur) -> List[Dict[str, Any]]:
+    cols = [c.name for c in cur.description]
+    return [dict(zip(cols, row)) for row in cur.fetchall()]
+
+
+def fetch_db_now(conn) -> datetime:
+    with conn.cursor() as cur:
+        cur.execute("SELECT now()")
+        return cur.fetchone()[0]
+
+
+def fetch_series_catalog(conn) -> List[Dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT t.series_id, t.name, t.step_seconds, t.criticality,
+                   (SELECT min(o.ts) FROM observations o
+                    WHERE o.series_id = t.series_id AND o.split = 'test') AS test_start
+            FROM time_series t
+            ORDER BY t.name
+            """
+        )
+        return _rows(cur)
+
+
+def fetch_default_engineer_ids(conn) -> List[int]:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT engineer_id FROM duty_engineers "
+            "WHERE role = 'operator' AND is_active ORDER BY engineer_id LIMIT 1"
+        )
+        return [int(row[0]) for row in cur.fetchall()]
+
+
+def upsert_data_version(conn, manifest: Dict[str, Any]) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO data_versions(data_version, source, nab_commit, manifest, rows_total)
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (data_version) DO UPDATE
+              SET nab_commit = EXCLUDED.nab_commit,
+                  manifest = EXCLUDED.manifest,
+                  rows_total = EXCLUDED.rows_total
+            """,
+            (
+                manifest["data_version"],
+                manifest.get("source", "NAB"),
+                manifest.get("nab_commit"),
+                Json(manifest),
+                manifest.get("rows_total"),
+            ),
+        )
+
+
+def upsert_model_version(conn, row: Dict[str, Any]) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO model_versions(
+                model_version, data_version, code_version, config, metrics, artifacts_dir
+            ) VALUES (%s, %s, %s, %s, %s, %s)
+            ON CONFLICT (model_version) DO UPDATE
+              SET metrics = EXCLUDED.metrics,
+                  artifacts_dir = EXCLUDED.artifacts_dir,
+                  trained_at = now()
+            """,
+            (
+                row["model_version"],
+                row["data_version"],
+                row["code_version"],
+                Json(row["config"]),
+                Json(row.get("metrics") or {}),
+                row["artifacts_dir"],
+            ),
+        )
+
+
+def set_active_model(conn, model_version: str) -> bool:
+    with conn.cursor() as cur:
+        cur.execute("SELECT 1 FROM model_versions WHERE model_version = %s", (model_version,))
+        if cur.fetchone() is None:
+            return False
+        cur.execute(
+            "UPDATE model_versions SET status = 'archived' "
+            "WHERE status = 'active' AND model_version <> %s",
+            (model_version,),
+        )
+        cur.execute(
+            """
+            UPDATE model_versions
+            SET status = 'active',
+                activated_at = CASE WHEN status = 'active' THEN activated_at ELSE now() END
+            WHERE model_version = %s
+            """,
+            (model_version,),
+        )
+        return True
+
+
+_MODEL_COLUMNS = """
+    m.model_version, m.data_version, m.code_version, m.status, m.metrics,
+    m.config, m.artifacts_dir, m.created_at, m.trained_at, m.activated_at,
+    d.nab_commit, d.rows_total
+"""
+
+
+def fetch_active_model(conn) -> Optional[Dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            f"SELECT {_MODEL_COLUMNS} FROM model_versions m "
+            "JOIN data_versions d USING(data_version) WHERE m.status = 'active'"
+        )
+        rows = _rows(cur)
+    return rows[0] if rows else None
+
+
+def fetch_active_model_version(conn) -> Optional[str]:
+    with conn.cursor() as cur:
+        cur.execute("SELECT model_version FROM model_versions WHERE status = 'active'")
+        row = cur.fetchone()
+    return row[0] if row else None
+
+
+def fetch_model_versions(conn, limit: int = 20) -> List[Dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            f"SELECT {_MODEL_COLUMNS} FROM model_versions m "
+            "JOIN data_versions d USING(data_version) "
+            "ORDER BY (m.status = 'active') DESC, m.trained_at DESC LIMIT %s",
+            (int(limit),),
+        )
+        return _rows(cur)
+
+
+def upsert_drift_reference(
+    conn, model_version: str, series_name: str, signal: str, reference: Dict[str, Any]
+) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO drift_reference(model_version, series_name, signal, reference)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (model_version, series_name, signal) DO UPDATE
+              SET reference = EXCLUDED.reference
+            """,
+            (model_version, series_name, signal, Json(reference)),
+        )
+
+
+def delete_drift_references(conn, model_version: str) -> None:
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM drift_reference WHERE model_version = %s", (model_version,))
+
+
+def fetch_drift_references(conn, model_version: str) -> Dict[str, Dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT series_name, signal, reference FROM drift_reference WHERE model_version = %s",
+            (model_version,),
+        )
+        out: Dict[str, Dict[str, Any]] = {}
+        for name, signal, reference in cur.fetchall():
+            out.setdefault(name, {})[signal] = reference
+    return out
+
+
+def fetch_series_points(
+    conn, series_id: int, splits: Sequence[str], limit: Optional[int] = None, newest: bool = False
+) -> List[Tuple[pd.Timestamp, float]]:
+    """Observed (non-null) points of the given splits in time order."""
+    order = "DESC" if newest else "ASC"
+    sql = (
+        "SELECT ts, value FROM observations "
+        "WHERE series_id = %s AND split = ANY(%s) AND value IS NOT NULL "
+        f"ORDER BY ts {order}"
+    )
+    params: List[Any] = [int(series_id), list(splits)]
+    if limit is not None:
+        sql += " LIMIT %s"
+        params.append(int(limit))
+    with conn.cursor() as cur:
+        cur.execute(sql, params)
+        rows = cur.fetchall()
+    if newest:
+        rows = list(reversed(rows))
+    return [(normalize_ts(ts), float(value)) for ts, value in rows]
+
+
+def fetch_stream_states(conn) -> Dict[str, Dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute("SELECT * FROM stream_state ORDER BY series_name")
+        return {row["series_name"]: row for row in _rows(cur)}
+
+
+def ensure_stream_state(conn, series_name: str) -> Dict[str, Any]:
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO stream_state(series_name) VALUES (%s) "
+            "ON CONFLICT (series_name) DO NOTHING",
+            (series_name,),
+        )
+        cur.execute("SELECT * FROM stream_state WHERE series_name = %s", (series_name,))
+        return _rows(cur)[0]
+
+
+def update_stream_state(conn, series_name: str, **fields: Any) -> None:
+    allowed = {
+        "loop_no", "cursor", "shift_seconds", "emitted", "dropped",
+        "model_version", "e2e_p95_ms",
+    }
+    unknown = set(fields) - allowed
+    if unknown:
+        raise ValueError(f"unknown stream_state fields: {sorted(unknown)}")
+    sets = [f"{name} = %s" for name in fields] + ["heartbeat_at = now()", "updated_at = now()"]
+    with conn.cursor() as cur:
+        cur.execute(
+            f"UPDATE stream_state SET {', '.join(sets)} WHERE series_name = %s",
+            (*fields.values(), series_name),
+        )
+
+
+def set_stream_paused(conn, paused: bool) -> int:
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE stream_state SET paused = %s, updated_at = now()", (bool(paused),)
+        )
+        return cur.rowcount
+
+
+def reset_stream_state(conn) -> None:
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM stream_state")
+
+
+def fetch_live_series_ids(conn) -> set:
+    with conn.cursor() as cur:
+        cur.execute("SELECT DISTINCT series_id FROM observations WHERE split = 'live'")
+        return {int(row[0]) for row in cur.fetchall()}
+
+
+def fetch_monitor_window(conn, series_id: int, split: str, limit: int) -> List[Dict[str, Any]]:
+    """Last `limit` observations of a split with their decisions, oldest first."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT * FROM (
+                SELECT o.ts, o.value, o.is_imputed,
+                       d.latency_ms, d.evidence, d.action, d.decided_at,
+                       p.version AS model_version
+                FROM observations o
+                LEFT JOIN decisions d ON d.observation_id = o.observation_id
+                LEFT JOIN detection_params p ON p.params_id = d.params_id
+                WHERE o.series_id = %s AND o.split = %s
+                ORDER BY o.ts DESC
+                LIMIT %s
+            ) w ORDER BY ts
+            """,
+            (int(series_id), split, int(limit)),
+        )
+        return _rows(cur)
+
+
+def fetch_live_alert_totals(conn) -> Dict[str, int]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT a.alert_type, count(*)
+            FROM alerts a
+            JOIN decisions d ON d.decision_id = a.decision_id
+            JOIN observations o ON o.observation_id = d.observation_id
+            WHERE o.split = 'live'
+            GROUP BY a.alert_type
+            """
+        )
+        totals = {"WARNING": 0, "INCIDENT": 0}
+        totals.update({kind: int(n) for kind, n in cur.fetchall()})
+    return totals
+
+
+def insert_snapshots(conn, rows: Sequence[Dict[str, Any]]) -> None:
+    if not rows:
+        return
+    with conn.cursor() as cur:
+        execute_values(
+            cur,
+            "INSERT INTO monitoring_snapshots(series_name, mode, model_version, metrics, status) VALUES %s",
+            [
+                (r["series_name"], r["mode"], r.get("model_version"), Json(r["metrics"]), r["status"])
+                for r in rows
+            ],
+        )
+
+
+def fetch_snapshots(conn, minutes: int) -> List[Dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT taken_at, series_name, mode, model_version, metrics, status
+            FROM monitoring_snapshots
+            WHERE taken_at >= now() - make_interval(mins => %s)
+            ORDER BY taken_at
+            """,
+            (int(minutes),),
+        )
+        return _rows(cur)
+
+
+def fetch_last_snapshot_statuses(conn) -> Dict[str, Dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT DISTINCT ON (series_name) series_name, metrics
+            FROM monitoring_snapshots
+            ORDER BY series_name, taken_at DESC
+            """
+        )
+        return {
+            name: (metrics or {}).get("statuses", {}) for name, metrics in cur.fetchall()
+        }
+
+
+def prune_snapshots(conn, keep_hours: int) -> int:
+    with conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM monitoring_snapshots WHERE taken_at < now() - make_interval(hours => %s)",
+            (int(keep_hours),),
+        )
+        return cur.rowcount
+
+
+OPS_EVENT_TYPES = ("MONITOR", "MODEL", "STREAM")
+
+
+def fetch_ops_events(conn, limit: int = 20) -> List[Dict[str, Any]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT log_id, entry_type, message, created_at
+            FROM log_entries
+            WHERE entry_type = ANY(%s)
+            ORDER BY created_at DESC, log_id DESC
+            LIMIT %s
+            """,
+            (list(OPS_EVENT_TYPES), int(limit)),
+        )
+        return _rows(cur)
+
+
+def count_recent_live_decisions(conn, seconds: int) -> int:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT count(*)
+            FROM decisions d
+            JOIN observations o ON o.observation_id = d.observation_id
+            WHERE o.split = 'live' AND d.decided_at >= now() - make_interval(secs => %s)
+            """,
+            (int(seconds),),
+        )
+        return int(cur.fetchone()[0])

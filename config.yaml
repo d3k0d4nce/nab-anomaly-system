@@ -122,6 +122,38 @@ stress_series:
     category: realAWSCloudwatch
     criticality: 3
 
+# Stage 4: streaming replay. Each tick sends the next test point of every
+# series to the service. Env overrides: NAB_STREAM_SERIES, NAB_STREAM_INTERVAL,
+# NAB_STREAM_DROP_PROB (fault injection for the gap monitor).
+stream:
+  series:
+    - art_daily_small_noise
+    - art_daily_jumpsup
+    - ec2_request_latency_system_failure
+    - rds_cpu_utilization_cc0c53
+    - ec2_network_in_5abac7
+  interval_seconds: 1.0
+  drop_probability: 0.0
+  heartbeat_file: /tmp/nab_stream_heartbeat
+
+# Stage 4: monitoring. Metrics are computed over the last `window_days` of
+# data of each series (live stream if present, otherwise the test split).
+# Status: value >= warn -> WARN, value >= alert -> ALERT.
+monitoring:
+  window_days: 1
+  drift_min_points: 24        # drift needs a full window and at least this many observed points
+  snapshot_seconds: 15        # how often the stream worker stores a snapshot
+  snapshot_keep_hours: 48
+  chart_minutes: 60
+  thresholds:
+    latency_p95_ms: {warn: 250, alert: 1000}   # decision latency, SLO = evaluation.latency_p95_ms
+    e2e_p95_ms: {warn: 500, alert: 2000}       # point received -> decision stored
+    freshness_s: {warn: 30, alert: 120}        # wall-clock age of the last live decision
+    gap_ratio: {warn: 0.02, alert: 0.10}       # missing + imputed points / expected
+    alerts_window: {warn: 2, alert: 4}         # alerts per window; FP budget is 2 per 24 h
+    psi_value: {warn: 0.10, alert: 0.25}       # data drift, standard PSI bands
+    psi_evidence: {warn: 0.25, alert: 0.50}    # score drift; evidence is autocorrelated, PSI noise floor ~0.1-0.2
+
 demo:
   series: ec2_request_latency_system_failure
   # Replay test segment around the first labelled failure in the test split.

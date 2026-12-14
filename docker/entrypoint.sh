@@ -53,6 +53,7 @@ import sys
 import psycopg2
 
 count = 0
+active = 0
 try:
     conn = psycopg2.connect(
         host=os.environ["PGHOST"],
@@ -64,11 +65,16 @@ try:
     with conn.cursor() as cur:
         cur.execute("SELECT count(*) FROM time_series")
         count = int(cur.fetchone()[0])
+    with conn.cursor() as cur:
+        # Databases from before stage 4 have no model registry: retrain once
+        # so the active model/data version and drift references exist.
+        cur.execute("SELECT count(*) FROM model_versions WHERE status = 'active'")
+        active = int(cur.fetchone()[0])
     conn.close()
 except Exception:
-    count = 0
+    pass
 detectors = glob.glob("/app/artifacts/detectors/*.pkl")
-sys.exit(0 if count == 0 or not detectors else 1)
+sys.exit(0 if count == 0 or not detectors or active == 0 else 1)
 PY
         then
             run_pipeline=1
