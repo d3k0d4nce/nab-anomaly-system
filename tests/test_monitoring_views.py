@@ -83,6 +83,11 @@ def test_full_page_renders_template():
     html = views.monitoring_html({"login": "admin", "role": "admin"}, overview(), VERSIONS, [], True)
     assert "<!doctype html>" in html.lower()
     assert 'id="tiles"' in html and 'href="/metrics"' in html
+    assert 'href="/sandbox"' in html
+    operator_html = views.monitoring_html(
+        {"login": "operator", "role": "operator"}, overview(), VERSIONS, [], False
+    )
+    assert 'href="/sandbox"' not in operator_html
     assert "$" not in html.replace("$$", "")
 
 

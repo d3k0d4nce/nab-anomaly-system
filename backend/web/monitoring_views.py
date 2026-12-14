@@ -241,6 +241,7 @@ def monitoring_html(
         "monitoring.html",
         user_name=_esc(user.get("full_name") or user.get("login")),
         role=_esc({"operator": "дежурный", "admin": "администратор"}.get(str(user.get("role")), user.get("role"))),
+        sandbox_nav='<a href="/sandbox">Песочница</a>' if is_admin else "",
         status_pill=parts["status_pill"],
         tiles=parts["tiles"],
         series_rows=parts["series_rows"],

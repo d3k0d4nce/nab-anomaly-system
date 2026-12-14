@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NAB — песочница сбоев</title>
+<link rel="stylesheet" href="/static/css/dashboard.css">
+</head>
+<body>
+<div class="topbar">
+  <div class="brand">NAB <span>Fault Sandbox</span></div>
+  <nav class="nav">
+    <a href="/">Алерты</a>
+    <a href="/monitoring">Мониторинг</a>
+    <a href="/sandbox" class="active">Песочница</a>
+  </nav>
+  <div class="user">
+    <span>$user_name</span>
+    <span class="badge">$role</span>
+    <a class="ghost" href="/logout">Выйти</a>
+  </div>
+</div>
+<div class="wrap">
+  <div class="section card sandbox-head">
+    <div>
+      <h1 class="sandbox-title">Песочница сбоев</h1>
+      <div class="muted small">$base_line · <a href="/sandbox/summary" target="_blank">JSON</a> · <a href="/sandbox/history" target="_blank">история</a></div>
+    </div>
+    $run_panel
+  </div>
+
+  <div class="section grid">
+    $tiles
+  </div>
+
+  $empty_note
+
+  <div class="section card">
+    <div class="toolbar">
+      <h2 style="margin:0">Сценарии</h2>
+      <span class="muted small">$scenario_count сценария · $trial_count прогонов</span>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead><tr>
+          <th>Сценарий</th><th>Внесено</th><th>Обнаружено</th><th>Подтверждено</th>
+          <th>Тревог</th><th>Задержка, шагов</th><th>Труд ср.</th><th>Ошибки</th>
+        </tr></thead>
+        <tbody>$scenario_rows</tbody>
+      </table>
+    </div>
+    <div class="muted small" style="margin-top:10px;">$labor_note</div>
+  </div>
+
+  <details class="section card">
+    <summary><span>Мониторы данных</span><span class="muted small">пропуски и дрейф PSI</span></summary>
+    <div class="table-scroll">
+      <table>
+        <thead><tr>
+          <th>Сценарий</th><th>Пропуски</th><th>Макс. разрыв</th>
+          <th>Статус</th><th>PSI max</th><th>Дрейф</th>
+        </tr></thead>
+        <tbody>$monitor_rows</tbody>
+      </table>
+    </div>
+  </details>
+
+  <details class="section card">
+    <summary><span>Детализация по прогонам</span><span class="muted small">$trial_count записей</span></summary>
+    <div class="table-scroll">
+      <table>
+        <thead><tr>
+          <th>Сценарий</th><th>Прогон</th><th>Доля</th><th>Результат</th><th>Действие</th>
+          <th>Задержка</th><th>Peak evidence</th><th>Тревог</th><th>Труд</th><th>Ошибки</th>
+        </tr></thead>
+        <tbody>$trial_rows</tbody>
+      </table>
+    </div>
+  </details>
+
+  <details class="section card">
+    <summary><span>История запусков</span><span class="muted small">последние 20</span></summary>
+    <div class="table-scroll">
+      <table>
+        <thead><tr>
+          <th>Когда</th><th>Ряд</th><th>Прогонов</th><th>Обнаружено</th>
+          <th>Тревог</th><th>Ошибки</th>
+        </tr></thead>
+        <tbody>$history_rows</tbody>
+      </table>
+    </div>
+  </details>
+</div>
+<script src="/static/js/sandbox.js"></script>
+</body>
+</html>

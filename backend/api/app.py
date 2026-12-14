@@ -8,8 +8,9 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from ..core import security as auth
 from ..services.replay import ReplayService
+from ..services.sandbox_runner import SandboxRunner
 from ..web.templates import FRONTEND_DIR
-from .routes import admin, alerts, monitoring, pages, reports, system
+from .routes import admin, alerts, monitoring, pages, reports, sandbox, system
 
 
 def create_app(cfg_path: Optional[str] = None) -> FastAPI:
@@ -21,7 +22,9 @@ def create_app(cfg_path: Optional[str] = None) -> FastAPI:
         same_site="lax",
         https_only=auth.cookie_secure(),
     )
+    app.state.cfg_path = cfg_path
     app.state.service = ReplayService(cfg_path)
+    app.state.sandbox_runner = SandboxRunner()
     app.mount(
         "/static",
         StaticFiles(directory=str(FRONTEND_DIR / "static")),
@@ -33,4 +36,5 @@ def create_app(cfg_path: Optional[str] = None) -> FastAPI:
     app.include_router(reports.router)
     app.include_router(system.router)
     app.include_router(monitoring.router)
+    app.include_router(sandbox.router)
     return app

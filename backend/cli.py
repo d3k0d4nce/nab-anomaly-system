@@ -13,6 +13,7 @@ from .core.config import load_config
 from .core.db import apply_schema, connect, reset_schema
 from .analytics.pipeline import run_pipeline
 from .analytics.reports import generate_reports
+from .analytics.sandbox import SCENARIO_ORDER, run_stage5
 from .core import versioning
 from .infrastructure import repository as repo
 from .infrastructure.repository import fetch_alerts, fetch_quality_stats
@@ -55,6 +56,22 @@ def cmd_demo(args: argparse.Namespace) -> None:
 def cmd_report(args: argparse.Namespace) -> None:
     path = generate_reports(args.config)
     print(f"Report written to {path}")
+
+
+def cmd_sandbox(args: argparse.Namespace) -> None:
+    scenarios = [s.strip() for s in args.scenarios.split(",") if s.strip()] if args.scenarios else None
+    if scenarios:
+        unknown = sorted(set(scenarios) - set(SCENARIO_ORDER))
+        if unknown:
+            sys.exit(f"unknown scenarios: {', '.join(unknown)}; known: {', '.join(SCENARIO_ORDER)}")
+    payload = run_stage5(
+        cfg_path=args.config,
+        series_name=args.series,
+        scenarios=scenarios,
+        use_synthetic=args.synthetic,
+    )
+    print(json.dumps(payload["aggregate"], ensure_ascii=False, indent=2))
+    print(f"Report written to {payload['report_md']}")
 
 
 def cmd_alerts(args: argparse.Namespace) -> None:
@@ -171,6 +188,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("report", help="build figures and final_report.md")
     p.set_defaults(func=cmd_report)
+
+    p = sub.add_parser("sandbox", help="stage 5: fault-injection sandbox, operator load and error cost")
+    p.add_argument("--series", default=None, help="base series name (default: sandbox.base_series)")
+    p.add_argument(
+        "--scenarios",
+        default=None,
+        help=f"comma-separated subset of: {', '.join(SCENARIO_ORDER)}",
+    )
+    p.add_argument("--synthetic", action="store_true", help="use a synthetic series instead of NAB")
+    p.set_defaults(func=cmd_sandbox)
 
     p = sub.add_parser("alerts", help="show recent alerts")
     p.add_argument("--limit", type=int, default=20)

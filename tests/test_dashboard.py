@@ -141,9 +141,11 @@ def test_manual_point_and_footer_visibility():
     operator_html = dashboard_html(can_observe=False, can_operate=True, **kwargs)
     assert "Ручная точка" not in operator_html
     assert "Данные: NAB / PostgreSQL" not in operator_html
+    assert 'href="/sandbox"' not in operator_html
 
     admin_html = dashboard_html(can_observe=True, can_operate=True, **kwargs)
     assert "Ручная точка" in admin_html
+    assert 'href="/sandbox"' in admin_html
 
 
 def test_reports_block_is_available_for_all_roles_and_keeps_filters():

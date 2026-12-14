@@ -28,3 +28,6 @@ scratch/
 # Editors
 .idea/
 .vscode/
+
+# Sandbox runtime history (the latest report is tracked)
+reports/sandbox_history.json

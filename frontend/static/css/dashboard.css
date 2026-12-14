@@ -188,3 +188,31 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
   .filter-actions { width: 100%; margin-left: 0; }
   .filter-actions button, .filter-actions a { flex: 1; }
 }
+
+/* Stage 5 sandbox run controls. */
+.sandbox-run { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.sandbox-run progress {
+  width: 240px; height: 10px; border-radius: 999px; overflow: hidden;
+  border: 1px solid var(--border); background: #0d1426;
+}
+.sandbox-run progress::-webkit-progress-bar { background: #0d1426; }
+.sandbox-run progress::-webkit-progress-value { background: linear-gradient(90deg, #3f6fff, #35d07f); }
+.sandbox-run progress::-moz-progress-bar { background: linear-gradient(90deg, #3f6fff, #35d07f); }
+#sandbox-run-error { flex-basis: 100%; }
+
+/* Clean sandbox layout. */
+.small { font-size: 12px; }
+.sandbox-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 16px; flex-wrap: wrap;
+}
+.sandbox-title { font-size: 20px; margin: 0 0 4px; letter-spacing: .2px; }
+details.card > summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center;
+  justify-content: space-between; gap: 12px;
+  font-weight: 600; font-size: 16px; color: #dfe6ff;
+}
+details.card > summary::-webkit-details-marker { display: none; }
+details.card > summary::after { content: "▸"; color: var(--muted); font-size: 14px; }
+details.card[open] > summary { margin-bottom: 12px; }
+details.card[open] > summary::after { content: "▾"; }

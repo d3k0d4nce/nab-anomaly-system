@@ -438,6 +438,7 @@ def dashboard_html(
         if can_manage_users
         else ""
     )
+    sandbox_nav = '<a href="/sandbox">Песочница</a>' if can_observe else ""
     return render_template(
         "dashboard.html",
         user_name=_esc(user.get("full_name") or user.get("login")),
@@ -462,6 +463,7 @@ def dashboard_html(
         alert_filters=alert_filters_html(filters, series_names),
         alert_rows=_alert_rows(alerts, can_operate),
         pagination=pagination_html(page, total_alerts, filters, page_size),
+        sandbox_nav=sandbox_nav,
     )
 
 

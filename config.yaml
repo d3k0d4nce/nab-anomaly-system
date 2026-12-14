@@ -154,6 +154,29 @@ monitoring:
     psi_value: {warn: 0.10, alert: 0.25}       # data drift, standard PSI bands
     psi_evidence: {warn: 0.25, alert: 0.50}    # score drift; evidence is autocorrelated, PSI noise floor ~0.1-0.2
 
+sandbox:
+  base_series: art_daily_small_noise
+  criticality: 3
+  # Три прогона на сценарий: впрыск в разные точки тестового отрезка.
+  # Больше прогонов = устойчивее оценки задержки, труда и стоимости.
+  trials: 3
+  trial_fractions: [0.45, 0.6, 0.75]
+  injection_fraction: 0.6
+  operator_check_minutes: 15
+  gap_review_minutes: 10
+  scenarios:
+    load_spike:
+      length_steps: 12
+      sigma_factor: 3.0
+    series_gap:
+      length_steps: 36
+    scale_shift:
+      factor: 2.0
+    unknown_failure:
+      length_steps: 36
+      sigma_factor: 3.0
+      period: 2
+
 demo:
   series: ec2_request_latency_system_failure
   # Replay test segment around the first labelled failure in the test split.
