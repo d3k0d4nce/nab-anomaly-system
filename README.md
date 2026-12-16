@@ -440,6 +440,44 @@ Dashboard показывает очередь алертов, сначала н�
 последним наблюдениям из базы. Для осмысленных потоковых решений используйте
 последовательные timestamps.
 
+## MCP-сервер
+
+`backend/mcp_server` даёт AI-ассистенту (Claude Code, Claude Desktop и другим
+MCP-клиентам) доступ к работающему сервису по stdio. Сервер ходит в HTTP API
+под учёткой дежурного, поэтому проверка ролей и журнал алертов работают так же,
+как в UI: действия записываются от имени этого пользователя.
+
+Инструменты:
+
+- чтение: `list_series`, `list_alerts` (фильтры `status`, `alert_type`,
+  `series`), `get_alert`, `operational_stats`, `quality_stats`,
+  `monitoring_summary`, `model_versions`;
+- действия над алертами: `acknowledge_alert`, `check_alert`, `close_alert`.
+
+Активация версий модели, пауза потока и управление пользователями через MCP
+намеренно не доступны, только из UI под админом.
+
+Нужен Python 3.10+:
+
+```bash
+pip install -r requirements-mcp.txt
+```
+
+Подключение в Claude Code (сервис запущен через Docker на порту 8081):
+
+```bash
+claude mcp add nab-anomaly \
+  -e NAB_MCP_URL=http://127.0.0.1:8081 \
+  -e NAB_MCP_LOGIN=operator \
+  -e NAB_MCP_PASSWORD=<пароль> \
+  -- /path/to/venv/bin/python -m backend.mcp_server
+```
+
+Команду запускайте из корня репозитория (или добавьте его в `PYTHONPATH`).
+Для Claude Desktop те же `command`, `args` и `env` прописываются в
+`claude_desktop_config.json`. Если `NAB_COOKIE_SECURE=1`, адрес должен быть
+`https://`, иначе сессионная cookie не отправится.
+
 ## Docker + nginx
 
 ```bash

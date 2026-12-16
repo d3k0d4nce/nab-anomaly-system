@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
@@ -16,10 +16,17 @@ router = APIRouter()
 def alerts(
     request: Request,
     limit: int = 50,
+    status: Optional[str] = None,
+    alert_type: Optional[str] = None,
+    series: Optional[str] = None,
     _user: Dict[str, Any] = Depends(require_role("operator")),
 ) -> List[Dict[str, Any]]:
     service = request.app.state.service
     with connect(service.cfg) as conn:
+        if status or alert_type or series:
+            return repo.fetch_alerts_page(
+                conn, limit=limit, status=status, alert_type=alert_type, series=series
+            )
         return repo.fetch_alerts(conn, limit=limit)
 
 
